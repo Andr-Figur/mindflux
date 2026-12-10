@@ -20,6 +20,35 @@ pub fn file_mtime_ms(path: &Path) -> Option<u64> {
     Some(dur.as_millis() as u64)
 }
 
+fn is_windows_reserved_stem(s: &str) -> bool {
+    let stem = s.split('.').next().unwrap_or("").to_ascii_uppercase();
+    matches!(
+        stem.as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    )
+}
+
 pub fn slugify(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut prev_dash = false;
@@ -47,9 +76,18 @@ pub fn slugify(input: &str) -> String {
         }
     }
 
-    let trimmed = out.trim_matches('-').to_string();
+    let trimmed = out
+        .trim_matches('-')
+        .chars()
+        .take(100)
+        .collect::<String>()
+        .trim_end_matches('-')
+        .to_string();
+
     if trimmed.is_empty() {
         "mapa".into()
+    } else if is_windows_reserved_stem(&trimmed) {
+        format!("mapa-{}", trimmed)
     } else {
         trimmed
     }
@@ -57,13 +95,16 @@ pub fn slugify(input: &str) -> String {
 
 pub fn safe_segment(seg: &str) -> Result<String, String> {
     let s = seg.trim();
+    let has_forbidden = s.chars().any(|c| {
+        matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') || (c as u32) < 0x20
+    });
     if s.is_empty()
         || s == "."
         || s == ".."
-        || s.contains('/')
-        || s.contains('\\')
-        || s.contains(':')
-        || s.contains('\0')
+        || s.ends_with('.')
+        || s.ends_with(' ')
+        || has_forbidden
+        || is_windows_reserved_stem(s)
     {
         return Err(format!("Identificador de arquivo inválido: '{}'", seg));
     }
@@ -293,7 +334,14 @@ pub fn atomic_write_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
     ))
 }
 
+/// Writes UTF-8 text normalizing all line endings to portable LF (`\n`).
 pub fn atomic_write_str(path: &Path, content: &str) -> Result<(), String> {
+    let normalized = content.replace("\r\n", "\n").replace('\r', "\n");
+    atomic_write_bytes(path, normalized.as_bytes())
+}
+
+/// Writes UTF-8 text verbatim (used for RFC 5545 `.ics` files requiring CRLF).
+pub fn atomic_write_raw_str(path: &Path, content: &str) -> Result<(), String> {
     atomic_write_bytes(path, content.as_bytes())
 }
 
@@ -307,6 +355,8 @@ mod tests {
         assert_eq!(slugify("Finanças & Ação 2026!"), "financas-acao-2026");
         assert_eq!(slugify("  Diseño / Español  "), "diseno-espanol");
         assert_eq!(slugify("???"), "mapa");
+        assert_eq!(slugify("CON"), "mapa-con");
+        assert_eq!(slugify("nul"), "mapa-nul");
     }
 
     #[test]
@@ -314,6 +364,9 @@ mod tests {
         assert!(safe_segment("..").is_err());
         assert!(safe_segment("foo/bar").is_err());
         assert!(safe_segment("a\\b").is_err());
+        assert!(safe_segment("a*b?c<d>").is_err());
+        assert!(safe_segment("CON").is_err());
+        assert!(safe_segment("aux.md").is_err());
         assert!(safe_segment("n1").is_ok());
     }
 

@@ -23,7 +23,7 @@ export const api = {
     const selected = await openDialog({
       directory: true,
       multiple: false,
-      title: "Escolha a pasta do MindFlux (ex.: G:\\Meu Drive\\MindFlux)",
+      title: "Escolha a pasta de dados do MindFlux",
       defaultPath: defaultPath ?? undefined,
     });
     return typeof selected === "string" ? selected : null;

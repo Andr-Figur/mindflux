@@ -2,6 +2,7 @@ mod commands;
 pub mod fs_utils;
 pub mod markdown;
 pub mod models;
+pub mod storage;
 pub mod workspace;
 
 use std::collections::HashSet;

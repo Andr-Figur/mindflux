@@ -1,6 +1,7 @@
 use crate::fs_utils::validate_export_extension;
 use crate::models::*;
-use crate::{sync_asset_protocol_scope, workspace, ApprovedExportPaths};
+use crate::workspace::{self, WorkspaceService};
+use crate::{sync_asset_protocol_scope, ApprovedExportPaths};
 use std::path::PathBuf;
 use tauri_plugin_dialog::DialogExt;
 
@@ -40,19 +41,18 @@ pub fn set_workspace_dir(app: tauri::AppHandle, path: String) -> Result<Workspac
 
 #[tauri::command]
 pub fn list_maps() -> Result<Vec<LoadedMap>, String> {
-    let root = workspace::active_workspace_dir()?;
-    let maps = workspace::list_all_maps_in_dir(&root)?;
-    Ok(maps
-        .into_iter()
-        .map(|m| workspace::wrap_loaded_map(&root, m))
-        .collect())
+    let storage = workspace::active_storage()?;
+    let svc = WorkspaceService::new(&storage);
+    let maps = svc.list_all_maps()?;
+    Ok(maps.into_iter().map(|m| svc.wrap_loaded_map(m)).collect())
 }
 
 #[tauri::command]
 pub fn load_map(slug: String) -> Result<LoadedMap, String> {
-    let root = workspace::active_workspace_dir()?;
-    let m = workspace::load_map_from_dir(&root, &slug)?;
-    Ok(workspace::wrap_loaded_map(&root, m))
+    let storage = workspace::active_storage()?;
+    let svc = WorkspaceService::new(&storage);
+    let m = svc.load_map(&slug)?;
+    Ok(svc.wrap_loaded_map(m))
 }
 
 #[tauri::command]
@@ -61,100 +61,112 @@ pub fn save_map(
     expected_mtime_ms: Option<u64>,
     force: Option<bool>,
 ) -> Result<SaveMapResult, String> {
-    let root = workspace::active_workspace_dir()?;
-    workspace::save_map_checked_in_dir(&root, map, expected_mtime_ms, force.unwrap_or(false))
+    let storage = workspace::active_storage()?;
+    let svc = WorkspaceService::new(&storage);
+    svc.save_map_checked(map, expected_mtime_ms, force.unwrap_or(false))
 }
 
 #[tauri::command]
 pub fn merge_and_save_map(local_map: MapFile, disk_map: MapFile) -> Result<SaveMapResult, String> {
-    let root = workspace::active_workspace_dir()?;
+    let storage = workspace::active_storage()?;
+    let svc = WorkspaceService::new(&storage);
     let merged = workspace::merge_external_maps(&local_map, &disk_map);
-    workspace::save_map_checked_in_dir(&root, merged, None, true)
+    svc.save_map_checked(merged, None, true)
 }
 
 #[tauri::command]
 pub fn create_map(title: String) -> Result<LoadedMap, String> {
-    let root = workspace::active_workspace_dir()?;
-    let m = workspace::create_map_in_dir(&root, &title)?;
-    Ok(workspace::wrap_loaded_map(&root, m))
+    let storage = workspace::active_storage()?;
+    let svc = WorkspaceService::new(&storage);
+    let m = svc.create_map(&title)?;
+    Ok(svc.wrap_loaded_map(m))
 }
 
 #[tauri::command]
 pub fn open_or_create_vida_map() -> Result<LoadedMap, String> {
-    let root = workspace::active_workspace_dir()?;
+    let storage = workspace::active_storage()?;
+    let svc = WorkspaceService::new(&storage);
     let cfg = workspace::load_config();
-    let m = workspace::create_or_open_vida_map(&root, &cfg.areas)?;
-    Ok(workspace::wrap_loaded_map(&root, m))
+    let m = svc.create_or_open_vida_map(&cfg.areas)?;
+    Ok(svc.wrap_loaded_map(m))
 }
 
 #[tauri::command]
 pub fn duplicate_map(slug: String) -> Result<LoadedMap, String> {
-    let root = workspace::active_workspace_dir()?;
-    let m = workspace::duplicate_map_in_dir(&root, &slug)?;
-    Ok(workspace::wrap_loaded_map(&root, m))
+    let storage = workspace::active_storage()?;
+    let svc = WorkspaceService::new(&storage);
+    let m = svc.duplicate_map(&slug)?;
+    Ok(svc.wrap_loaded_map(m))
 }
 
 #[tauri::command]
 pub fn rename_map(slug: String, new_title: String) -> Result<LoadedMap, String> {
-    let root = workspace::active_workspace_dir()?;
-    let m = workspace::rename_map_in_dir(&root, &slug, &new_title)?;
-    Ok(workspace::wrap_loaded_map(&root, m))
+    let storage = workspace::active_storage()?;
+    let svc = WorkspaceService::new(&storage);
+    let m = svc.rename_map(&slug, &new_title)?;
+    Ok(svc.wrap_loaded_map(m))
 }
 
 #[tauri::command]
 pub fn delete_map(slug: String) -> Result<(), String> {
-    let root = workspace::active_workspace_dir()?;
-    workspace::delete_map_in_dir(&root, &slug)
+    let storage = workspace::active_storage()?;
+    WorkspaceService::new(&storage).delete_map(&slug)
 }
 
 #[tauri::command]
-pub fn save_node_image(map_slug: String, node_id: String, data_url: String) -> Result<String, String> {
-    let root = workspace::active_workspace_dir()?;
-    workspace::save_node_image_in_dir(&root, &map_slug, &node_id, &data_url)
+pub fn save_node_image(
+    map_slug: String,
+    node_id: String,
+    data_url: String,
+) -> Result<String, String> {
+    let storage = workspace::active_storage()?;
+    WorkspaceService::new(&storage).save_node_image(&map_slug, &node_id, &data_url)
 }
 
 #[tauri::command]
 pub fn read_node_image(map_slug: String, rel_path: String) -> Result<String, String> {
-    let root = workspace::active_workspace_dir()?;
-    workspace::read_node_image_data_url(&root, &map_slug, &rel_path)
+    let storage = workspace::active_storage()?;
+    WorkspaceService::new(&storage).read_node_image_data_url(&map_slug, &rel_path)
 }
 
 #[tauri::command]
 pub fn load_node_page(map_slug: String, node_id: String) -> Result<NodePageData, String> {
-    let root = workspace::active_workspace_dir()?;
-    workspace::load_node_page_in_dir(&root, &map_slug, &node_id)
+    let storage = workspace::active_storage()?;
+    WorkspaceService::new(&storage).load_node_page(&map_slug, &node_id)
 }
 
 #[tauri::command]
-pub fn save_node_page(map_slug: String, node_id: String, body: String) -> Result<NodePageData, String> {
-    let root = workspace::active_workspace_dir()?;
-    workspace::save_node_page_in_dir(&root, &map_slug, &node_id, &body)
+pub fn save_node_page(
+    map_slug: String,
+    node_id: String,
+    body: String,
+) -> Result<NodePageData, String> {
+    let storage = workspace::active_storage()?;
+    WorkspaceService::new(&storage).save_node_page(&map_slug, &node_id, &body)
 }
 
 #[tauri::command]
 pub fn import_json(raw_json: String) -> Result<Vec<MapFile>, String> {
-    let root = workspace::active_workspace_dir()?;
-    workspace::import_json_str_in_dir(&root, &raw_json)
+    let storage = workspace::active_storage()?;
+    WorkspaceService::new(&storage).import_json_str(&raw_json)
 }
 
 #[tauri::command]
 pub fn export_portable_json(map_slug: String) -> Result<String, String> {
-    let root = workspace::active_workspace_dir()?;
-    workspace::export_portable_json(&root, &map_slug)
+    let storage = workspace::active_storage()?;
+    WorkspaceService::new(&storage).export_portable_json(&map_slug)
 }
 
 #[tauri::command]
 pub fn export_map_markdown(map_slug: String) -> Result<String, String> {
-    let root = workspace::active_workspace_dir()?;
-    let safe = crate::fs_utils::safe_segment(&map_slug)?;
-    let path = root.join("mapas").join(&safe).join("mapa.md");
-    std::fs::read_to_string(&path).map_err(|e| e.to_string())
+    let storage = workspace::active_storage()?;
+    WorkspaceService::new(&storage).export_map_markdown(&map_slug)
 }
 
 #[tauri::command]
 pub fn export_ics() -> Result<String, String> {
-    let root = workspace::active_workspace_dir()?;
-    workspace::export_ics_in_dir(&root)
+    let storage = workspace::active_storage()?;
+    WorkspaceService::new(&storage).export_ics()
 }
 
 #[tauri::command]
@@ -212,7 +224,7 @@ pub fn write_export_file(
     content: String,
 ) -> Result<(), String> {
     let target = PathBuf::from(&path);
-    validate_export_extension(&target)?;
+    let ext = validate_export_extension(&target)?;
 
     let authorized = approved
         .0
@@ -226,66 +238,70 @@ pub fn write_export_file(
         );
     }
 
-    crate::fs_utils::atomic_write_str(&target, &content)
+    if ext == "ics" {
+        crate::fs_utils::atomic_write_raw_str(&target, &content)
+    } else {
+        crate::fs_utils::atomic_write_str(&target, &content)
+    }
 }
 
 #[tauri::command]
 pub fn get_execution_summary() -> Result<ExecucaoFile, String> {
-    let root = workspace::active_workspace_dir()?;
-    let (_, exec) = workspace::rebuild_index_and_execution(&root)?;
+    let storage = workspace::active_storage()?;
+    let (_, exec) = WorkspaceService::new(&storage).rebuild_index_and_execution()?;
     Ok(exec)
 }
 
 #[tauri::command]
 pub fn global_search(query: String) -> Result<Vec<SearchResult>, String> {
-    let root = workspace::active_workspace_dir()?;
-    workspace::global_search_in_dir(&root, &query)
+    let storage = workspace::active_storage()?;
+    WorkspaceService::new(&storage).global_search(&query)
 }
 
 #[tauri::command]
 pub fn read_inbox() -> Result<Vec<InboxItem>, String> {
-    let root = workspace::active_workspace_dir()?;
-    workspace::read_inbox_in_dir(&root)
+    let storage = workspace::active_storage()?;
+    WorkspaceService::new(&storage).read_inbox()
 }
 
 #[tauri::command]
 pub fn append_inbox(text: String) -> Result<Vec<InboxItem>, String> {
-    let root = workspace::active_workspace_dir()?;
-    workspace::append_inbox_in_dir(&root, &text)
+    let storage = workspace::active_storage()?;
+    WorkspaceService::new(&storage).append_inbox(&text)
 }
 
 #[tauri::command]
 pub fn remove_inbox_line(line_index: usize) -> Result<Vec<InboxItem>, String> {
-    let root = workspace::active_workspace_dir()?;
-    workspace::remove_inbox_line_in_dir(&root, line_index)
+    let storage = workspace::active_storage()?;
+    WorkspaceService::new(&storage).remove_inbox_line(line_index)
 }
 
 #[tauri::command]
 pub fn list_proposals() -> Result<Vec<ProposalSummary>, String> {
-    let root = workspace::active_workspace_dir()?;
-    workspace::list_proposals_in_dir(&root)
+    let storage = workspace::active_storage()?;
+    WorkspaceService::new(&storage).list_proposals()
 }
 
 #[tauri::command]
 pub fn accept_proposal_as_new(slug: String) -> Result<MapFile, String> {
-    let root = workspace::active_workspace_dir()?;
-    workspace::accept_proposal_as_new_in_dir(&root, &slug)
+    let storage = workspace::active_storage()?;
+    WorkspaceService::new(&storage).accept_proposal_as_new(&slug)
 }
 
 #[tauri::command]
 pub fn merge_proposal_into_map(slug: String, target_map_slug: String) -> Result<MapFile, String> {
-    let root = workspace::active_workspace_dir()?;
-    workspace::merge_proposal_into_map_in_dir(&root, &slug, &target_map_slug)
+    let storage = workspace::active_storage()?;
+    WorkspaceService::new(&storage).merge_proposal_into_map(&slug, &target_map_slug)
 }
 
 #[tauri::command]
 pub fn discard_proposal(slug: String) -> Result<(), String> {
-    let root = workspace::active_workspace_dir()?;
-    workspace::discard_proposal_in_dir(&root, &slug)
+    let storage = workspace::active_storage()?;
+    WorkspaceService::new(&storage).discard_proposal(&slug)
 }
 
 #[tauri::command]
 pub fn save_weekly_review(payload: WeeklyReviewPayload) -> Result<String, String> {
-    let root = workspace::active_workspace_dir()?;
-    workspace::save_weekly_review_in_dir(&root, &payload)
+    let storage = workspace::active_storage()?;
+    WorkspaceService::new(&storage).save_weekly_review(&payload)
 }
