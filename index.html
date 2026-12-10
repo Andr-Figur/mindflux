@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MindFlux 2.0</title>
+  <link rel="icon" href="/favicon.ico" sizes="any" />
+  <link rel="icon" type="image/png" href="/icon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Caladea:ital,wght@0,400;0,700;1,400&family=Carlito:ital,wght@0,400;0,700;1,400&family=Comic+Neue:ital,wght@0,400;0,700;1,400&family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;500&family=Merriweather:ital,wght@0,400;0,700;1,400&family=Noto+Sans:ital,wght@0,400;0,700;1,400&family=Noto+Serif:ital,wght@0,400;0,700;1,400&family=Nunito:ital,wght@0,400;0,700;1,400&family=Open+Sans:ital,wght@0,400;0,700;1,400&family=Roboto:ital,wght@0,400;0,700;1,400&family=Source+Code+Pro:wght@400;600&family=Ubuntu:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet" />
+</head>
+<body>
+  <!-- Workspace Setup / Unmounted Drive Overlay -->
+  <div id="workspace-overlay" class="modal-overlay hidden">
+    <div class="modal-card modal-sm">
+      <div class="setup-logo">
+        <img src="/icon.png" alt="" width="64" height="64" class="logo-orb" />
+        <h1>MindFlux 2.0</h1>
+        <p>Escolha a pasta onde seus mapas, páginas e imagens ficarão salvos.</p>
+      </div>
+      <div id="workspace-error" class="alert-box hidden"></div>
+      <div class="setup-actions">
+        <button type="button" id="btn-use-suggested" class="btn btn-primary btn-block hidden"></button>
+        <button type="button" id="btn-pick-folder" class="btn btn-secondary btn-block">📁 Escolher pasta…</button>
+        <button type="button" id="btn-retry-workspace" class="btn btn-ghost btn-block hidden">↻ Tentar novamente</button>
+      </div>
+      <p class="setup-hint">
+        Dica: escolha sua pasta sincronizada do Google Drive (ex.: <code>G:\Meu Drive\MindFlux</code>) para sincronização automática e leitura direta pelo Blue.
+      </p>
+    </div>
+  </div>
+
+  <!-- Main App Shell -->
+  <div id="app" class="app">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand" title="MindFlux 2.0">
+          <img class="brand-dot" src="/icon.png" alt="" width="24" height="24" />
+          <span>MindFlux <small>2.0</small></span>
+        </div>
+        <nav class="view-nav" aria-label="Visões">
+          <button type="button" class="nav-pill active" data-view="canvas">🗺 Mapas</button>
+          <button type="button" class="nav-pill" data-view="objectives">🎯 Objetivos</button>
+          <button type="button" class="nav-pill" data-view="kanban">📋 Kanban</button>
+          <button type="button" class="nav-pill" data-view="today">☀️ Hoje & Semana</button>
+          <button type="button" class="nav-pill" data-view="review">🧭 Revisão</button>
+        </nav>
+      </div>
+      <div class="topbar-right">
+        <button type="button" id="btn-proposals" class="btn btn-ghost proposals-btn hidden" title="Propostas do Blue em propostas/">
+          ✨ Propostas <span id="proposals-count" class="badge-pill">0</span>
+        </button>
+        <button type="button" id="btn-inbox" class="btn btn-ghost" title="Inbox rápido (Ctrl+Shift+I)">
+          📥 Inbox <span id="inbox-count" class="badge-muted hidden">0</span>
+        </button>
+        <button type="button" id="btn-search" class="btn btn-ghost" title="Busca global em mapas e páginas (Ctrl+K)">
+          🔍 Buscar
+        </button>
+        <button type="button" id="btn-theme" class="btn btn-ghost btn-icon" title="Alternar tema claro / escuro">🌙</button>
+        <button type="button" id="btn-workspace-folder" class="btn btn-ghost" title="Pasta do MindFlux">📁 Pasta</button>
+      </div>
+    </header>
+
+    <!-- Canvas Map Tabs Strip -->
+    <div id="map-bar" class="map-bar">
+      <div class="tabs-wrap">
+        <div id="tabs" class="tabs"></div>
+        <button type="button" id="btn-new-map" class="btn btn-ghost btn-icon" title="Novo mapa">+</button>
+      </div>
+      <div class="map-bar-actions">
+        <button type="button" id="btn-vida-map" class="btn btn-ghost btn-sm" title="Abrir mapa especial de objetivos da Vida">🌱 Vida</button>
+        <button type="button" id="btn-library" class="btn btn-accent btn-sm" title="Biblioteca de mapas (Ctrl+O)">📚 Meus mapas</button>
+        <button type="button" id="btn-rename-map" class="btn btn-ghost btn-sm" title="Renomear mapa atual">Renomear</button>
+        <div class="popover-anchor">
+          <button type="button" id="btn-export" class="btn btn-ghost btn-sm" aria-haspopup="menu" aria-expanded="false">Exportar ▾</button>
+          <div id="export-menu" class="popover export-menu hidden" role="menu">
+            <button type="button" data-export="json" role="menuitem">
+              <strong>JSON portátil (.json)</strong>
+              <span>Mapa atual com imagens embutidas para compartilhar</span>
+            </button>
+            <button type="button" data-export="md" role="menuitem">
+              <strong>Markdown (.md)</strong>
+              <span>Fluxo, status, tags, relações, páginas e Mermaid</span>
+            </button>
+            <button type="button" data-export="ics" role="menuitem">
+              <strong>Calendário (.ics)</strong>
+              <span>Tarefas com prazo/início para Google Calendar</span>
+            </button>
+          </div>
+        </div>
+        <button type="button" id="btn-import" class="btn btn-ghost btn-sm" title="Importar JSON (v3 legado ou v4)">Importar JSON</button>
+        <input type="file" id="import-file" accept=".json,application/json" class="hidden" />
+      </div>
+    </div>
+
+    <!-- Canvas Toolbar -->
+    <div id="canvas-toolbar" class="toolbar">
+      <div class="tool-group">
+        <button type="button" id="tool-select" class="tool active" data-tool="select" title="Selecionar / Mover">
+          <svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M4 4l7 17 2.5-6.5L20 12 4 4z"/></svg>
+          <span>Mover</span>
+        </button>
+        <button type="button" id="tool-node" class="tool" data-tool="node" title="Novo nó (Ctrl+N)">
+          <svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
+          <span>Nó</span>
+        </button>
+        <button type="button" id="tool-connect" class="tool" data-tool="connect" title="Ligar nós (Ctrl+L)">
+          <svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M17 7h-4v2h4c1.65 0 3 1.35 3 3s-1.35 3-3 3h-4v2h4c2.76 0 5-2.24 5-5s-2.24-5-5-5zm-6 8H7c-1.65 0-3-1.35-3-3s1.35-3 3-3h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-2zm-3-4h8v2H8v-2z"/></svg>
+          <span>Ligar</span>
+        </button>
+        <button type="button" id="tool-disconnect" class="tool" data-tool="disconnect" title="Desligar nós (Ctrl+D)">
+          <svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M17 7h-4v2h4c1.65 0 3 1.35 3 3s-1.35 3-3 3h-4v2h4c2.76 0 5-2.24 5-5s-2.24-5-5-5zM7 7C4.24 7 2 9.24 2 12s2.24 5 5 5h4v-2H7c-1.65 0-3-1.35-3-3s1.35-3 3-3h4V7H7zm4.41 9L17 21.59 18.41 20.17 15.83 17.59 18.41 15 17 13.59 14.41 16.17 11.83 13.59 10.41 15 13 17.59 11.41 16z"/></svg>
+          <span>Desligar</span>
+        </button>
+      </div>
+
+      <div class="tool-group">
+        <button type="button" id="btn-open-page" class="tool" title="Abrir página Markdown e metadados do nó (Ctrl+E)">
+          <span>📄 Página</span>
+        </button>
+        <button type="button" id="btn-image" class="tool" title="Anexar imagem no nó (ou Print Screen + Ctrl+V)">
+          <span>🖼 Imagem</span>
+        </button>
+        <input type="file" id="image-file" accept="image/*" class="hidden" />
+        <button type="button" id="btn-delete" class="tool tool-danger" title="Excluir selecionado (Del)">
+          <span>🗑</span>
+        </button>
+        <button type="button" id="btn-organize" class="tool" title="Organizar caixinhas automaticamente">
+          <span>⚡ Organizar</span>
+        </button>
+      </div>
+
+      <div class="tool-group colors" id="box-colors" title="Cor da caixinha">
+        <button type="button" class="swatch active" data-color="#7c6af7" style="--c:#7c6af7" title="Violeta"></button>
+        <button type="button" class="swatch" data-color="#6366f1" style="--c:#6366f1" title="Índigo"></button>
+        <button type="button" class="swatch" data-color="#3b82f6" style="--c:#3b82f6" title="Azul"></button>
+        <button type="button" class="swatch" data-color="#06b6d4" style="--c:#06b6d4" title="Ciano"></button>
+        <button type="button" class="swatch" data-color="#14b8a6" style="--c:#14b8a6" title="Teal"></button>
+        <button type="button" class="swatch" data-color="#3ecf8e" style="--c:#3ecf8e" title="Verde"></button>
+        <button type="button" class="swatch" data-color="#84cc16" style="--c:#84cc16" title="Lima"></button>
+        <button type="button" class="swatch" data-color="#f5a524" style="--c:#f5a524" title="Âmbar"></button>
+        <button type="button" class="swatch" data-color="#f97316" style="--c:#f97316" title="Laranja"></button>
+        <button type="button" class="swatch" data-color="#f31260" style="--c:#f31260" title="Carmim"></button>
+        <button type="button" class="swatch" data-color="#ec4899" style="--c:#ec4899" title="Pink"></button>
+        <button type="button" class="swatch" data-color="#a1a1aa" style="--c:#a1a1aa" title="Cinza"></button>
+        <div class="popover-anchor">
+          <button type="button" id="btn-custom-color" class="swatch swatch-custom" title="Paleta de 256 cores + Hex"></button>
+          <div id="palette-256" class="popover palette-256 hidden" role="dialog" aria-label="Paleta de 256 cores"></div>
+        </div>
+      </div>
+
+      <div class="tool-group typography">
+        <select id="font-family" class="toolbar-select" title="Fonte (trecho selecionado ou caixa)"></select>
+        <select id="font-size" class="toolbar-select toolbar-select-sm" title="Tamanho (trecho selecionado ou caixa)"></select>
+        <button type="button" id="fmt-size-dec" class="tool fmt" title="Diminuir letra (seleção ou caixa)">A−</button>
+        <button type="button" id="fmt-size-inc" class="tool fmt" title="Aumentar letra (seleção ou caixa)">A+</button>
+        <button type="button" id="fmt-bold" class="tool fmt" title="Negrito (Ctrl+B)"><b>B</b></button>
+        <button type="button" id="fmt-italic" class="tool fmt" title="Itálico (Ctrl+I)"><i>I</i></button>
+        <button type="button" id="fmt-underline" class="tool fmt" title="Sublinhado (Ctrl+U)"><u>U</u></button>
+        <div class="popover-anchor">
+          <button type="button" id="fmt-color" class="tool fmt fmt-color" title="Cor da letra">A</button>
+          <div id="text-color-palette" class="popover mini-palette hidden"></div>
+        </div>
+        <div class="popover-anchor">
+          <button type="button" id="fmt-highlight" class="tool fmt fmt-highlight" title="Marca-texto"><span>A</span></button>
+          <div id="highlight-palette" class="popover mini-palette hidden"></div>
+        </div>
+        <div class="align-group" title="Alinhamento do texto">
+          <button type="button" class="tool fmt" data-align="left" title="Alinhar à esquerda">⫣</button>
+          <button type="button" class="tool fmt" data-align="center" title="Centralizar">≡</button>
+          <button type="button" class="tool fmt" data-align="right" title="Alinhar à direita">⫤</button>
+          <button type="button" class="tool fmt" data-align="justify" title="Justificar">≣</button>
+        </div>
+      </div>
+
+      <div class="tool-group spell" title="Idioma do corretor ortográfico">
+        <button type="button" class="tool active" data-lang="pt-BR" title="Português (Brasil)">PT</button>
+        <button type="button" class="tool" data-lang="en" title="English">EN</button>
+        <button type="button" class="tool" data-lang="es" title="Español">ES</button>
+      </div>
+
+      <div class="tool-group filter-group">
+        <select id="canvas-status-filter" class="toolbar-select toolbar-select-md" title="Filtrar caixas por status">
+          <option value="all">Status: Todos</option>
+          <option value="ideia">💡 Ideia</option>
+          <option value="duvida">❓ Dúvida</option>
+          <option value="decidido">✅ Decidido</option>
+          <option value="fazendo">⚡ Fazendo</option>
+          <option value="feito">🏁 Feito</option>
+          <option value="fora">⛔ Fora</option>
+        </select>
+      </div>
+
+      <div class="tool-group zoom">
+        <button type="button" id="btn-zoom-out" class="tool" title="Afastar">−</button>
+        <span id="zoom-label">100%</span>
+        <button type="button" id="btn-zoom-in" class="tool" title="Aproximar">+</button>
+        <button type="button" id="btn-zoom-fit" class="tool" title="Ajustar à tela">⊡</button>
+      </div>
+    </div>
+
+    <!-- Main Content Views -->
+    <main class="workspace">
+      <!-- 1. Canvas View -->
+      <section id="view-canvas" class="view-pane">
+        <div id="canvas-wrap" class="canvas-wrap">
+          <svg id="edges" class="edges"></svg>
+          <div id="world" class="world"></div>
+          <div class="canvas-footer-hint" id="status-hint">
+            Clique no texto para editar no cursor · Print Screen + Ctrl+V cola imagem · Botão direito no vazio cria nó ligado · 📄 abre página Markdown
+          </div>
+          <div id="save-indicator" class="save-indicator">Salvo</div>
+        </div>
+      </section>
+
+      <!-- 2. Objectives View -->
+      <section id="view-objectives" class="view-pane hidden"></section>
+
+      <!-- 3. Kanban View -->
+      <section id="view-kanban" class="view-pane hidden"></section>
+
+      <!-- 4. Today & Week View -->
+      <section id="view-today" class="view-pane hidden"></section>
+
+      <!-- 5. Weekly Review View -->
+      <section id="view-review" class="view-pane hidden"></section>
+
+      <!-- Right Slide-over Drawer: Node Inspector + Markdown Page -->
+      <aside id="page-drawer" class="drawer hidden" aria-label="Página e propriedades da caixa">
+        <header class="drawer-header">
+          <div>
+            <h3 id="drawer-node-title">Página da caixa</h3>
+            <span id="drawer-node-meta" class="drawer-sub"></span>
+          </div>
+          <button type="button" id="btn-close-drawer" class="btn btn-ghost btn-icon" title="Fechar (Esc)">×</button>
+        </header>
+        <div class="drawer-body">
+          <div class="meta-grid">
+            <label>
+              <span>Status</span>
+              <select id="node-status">
+                <option value="ideia">💡 Ideia</option>
+                <option value="duvida">❓ Dúvida</option>
+                <option value="decidido">✅ Decidido</option>
+                <option value="fazendo">⚡ Fazendo</option>
+                <option value="feito">🏁 Feito</option>
+                <option value="fora">⛔ Fora</option>
+              </select>
+            </label>
+            <label>
+              <span>Tipo</span>
+              <select id="node-kind">
+                <option value="ideia">Ideia</option>
+                <option value="objetivo">Objetivo</option>
+                <option value="projeto">Projeto</option>
+                <option value="tarefa">Tarefa</option>
+              </select>
+            </label>
+            <label>
+              <span>Área</span>
+              <select id="node-area"></select>
+            </label>
+            <label>
+              <span>Prioridade</span>
+              <select id="node-priority">
+                <option value="1">P1 — Alta</option>
+                <option value="2">P2 — Média</option>
+                <option value="3">P3 — Baixa</option>
+              </select>
+            </label>
+            <label>
+              <span>Prazo (due)</span>
+              <input type="date" id="node-due" />
+            </label>
+            <label>
+              <span>Início / Evento</span>
+              <input type="datetime-local" id="node-start" />
+            </label>
+          </div>
+
+          <label class="checkbox-row">
+            <input type="checkbox" id="node-next" />
+            <span>★ Marcar como <strong>próximo passo concreto</strong></span>
+          </label>
+
+          <div class="meta-block">
+            <span class="meta-label">Etiquetas (tags)</span>
+            <div id="node-tags-list" class="chips-wrap"></div>
+            <div class="inline-add">
+              <input type="text" id="node-tag-input" placeholder="Adicionar tag e pressionar Enter…" spellcheck="false" />
+              <button type="button" id="btn-add-tag" class="btn btn-secondary btn-sm">+</button>
+            </div>
+          </div>
+
+          <div class="meta-block">
+            <span class="meta-label">Links para outros mapas (<code>slug/id</code>)</span>
+            <div id="node-links-list" class="chips-wrap"></div>
+            <div class="inline-add">
+              <select id="link-target-map"></select>
+              <select id="link-target-node"></select>
+              <button type="button" id="btn-add-link" class="btn btn-secondary btn-sm">Ligar</button>
+            </div>
+          </div>
+
+          <div class="page-editor-section">
+            <div class="page-editor-bar">
+              <span class="meta-label">📄 Página Markdown (<code>paginas/<span id="drawer-page-id"></span>.md</code>)</span>
+              <div class="segmented">
+                <button type="button" class="seg-btn active" data-md-mode="edit">Editar</button>
+                <button type="button" class="seg-btn" data-md-mode="split">Dividido</button>
+                <button type="button" class="seg-btn" data-md-mode="preview">Prévia</button>
+              </div>
+            </div>
+            <div id="md-workspace" class="md-workspace mode-edit">
+              <textarea id="node-page-editor" placeholder="Escreva anotações, decisões, listas, trechos de código em Markdown…" spellcheck="true"></textarea>
+              <div id="node-page-preview" class="md-preview"></div>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Right Slide-over Drawer: Inbox -->
+      <aside id="inbox-drawer" class="drawer drawer-narrow hidden" aria-label="Caixa de entrada">
+        <header class="drawer-header">
+          <div>
+            <h3>📥 Inbox (<code>inbox.md</code>)</h3>
+            <span class="drawer-sub">Ideias soltas para enviar depois a qualquer mapa</span>
+          </div>
+          <button type="button" id="btn-close-inbox" class="btn btn-ghost btn-icon">×</button>
+        </header>
+        <div class="drawer-body">
+          <form id="inbox-form" class="inbox-form">
+            <input type="text" id="inbox-input" placeholder="Capturar ideia rápida e apertar Enter…" autocomplete="off" />
+            <button type="submit" class="btn btn-primary btn-sm">Salvar</button>
+          </form>
+          <div id="inbox-list" class="inbox-list"></div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Library Modal -->
+  <div id="library-overlay" class="modal-overlay hidden" aria-hidden="true">
+    <div class="modal-card modal-md" role="dialog" aria-labelledby="library-title">
+      <header class="modal-header">
+        <div>
+          <h2 id="library-title">Meus mapas</h2>
+          <p class="modal-sub">Salvos em arquivos reais dentro da pasta configurada</p>
+        </div>
+        <button type="button" id="btn-library-close" class="btn btn-ghost btn-icon">×</button>
+      </header>
+      <div class="library-toolbar">
+        <input type="search" id="library-search" placeholder="Buscar mapa por nome ou tag…" spellcheck="false" />
+        <button type="button" id="btn-library-new" class="btn btn-primary">+ Novo mapa</button>
+      </div>
+      <div id="library-list" class="library-list"></div>
+      <footer class="modal-footer">
+        <span id="library-count" class="mono-dim"></span>
+        <span class="hint-dim">Fechar uma aba não apaga o mapa — ele continua em <code>mapas/</code>.</span>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Global Search Modal (Ctrl+K) -->
+  <div id="search-overlay" class="modal-overlay hidden" aria-hidden="true">
+    <div class="modal-card modal-md" role="dialog" aria-label="Busca global">
+      <div class="search-input-wrap">
+        <span>🔍</span>
+        <input type="search" id="global-search-input" placeholder="Buscar em todos os mapas, caixas, tags e páginas .md…" autocomplete="off" spellcheck="false" />
+        <kbd>Esc</kbd>
+      </div>
+      <div id="global-search-results" class="search-results"></div>
+    </div>
+  </div>
+
+  <!-- Blue Proposals Modal -->
+  <div id="proposals-overlay" class="modal-overlay hidden" aria-hidden="true">
+    <div class="modal-card modal-lg" role="dialog" aria-labelledby="proposals-title">
+      <header class="modal-header">
+        <div>
+          <h2 id="proposals-title">✨ Propostas do Blue (<code>propostas/</code>)</h2>
+          <p class="modal-sub">Revise antes de aceitar — nada entra nos seus mapas sem sua confirmação</p>
+        </div>
+        <div class="header-actions">
+          <button type="button" id="btn-refresh-proposals" class="btn btn-ghost btn-sm">↻ Atualizar</button>
+          <button type="button" id="btn-proposals-close" class="btn btn-ghost btn-icon">×</button>
+        </div>
+      </header>
+      <div id="proposals-body" class="proposals-body"></div>
+    </div>
+  </div>
+
+  <!-- Custom Prompt / Confirm Modal (WebView2-friendly) -->
+  <div id="dialog-overlay" class="modal-overlay hidden" aria-hidden="true">
+    <div class="modal-card modal-xs" role="dialog">
+      <h3 id="dialog-title">Confirmar</h3>
+      <p id="dialog-message" class="dialog-message"></p>
+      <input type="text" id="dialog-input" class="dialog-input hidden" />
+      <div class="dialog-actions">
+        <button type="button" id="dialog-cancel" class="btn btn-ghost">Cancelar</button>
+        <button type="button" id="dialog-ok" class="btn btn-primary">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Active Tab Context Menu -->
+  <div id="tab-menu" class="popover tab-menu hidden" role="menu">
+    <button type="button" data-tab-act="close" role="menuitem">
+      <strong>Fechar</strong>
+      <span>Fecha a aba — o mapa continua salvo em disco</span>
+    </button>
+    <button type="button" data-tab-act="duplicate" role="menuitem">
+      <strong>Duplicar</strong>
+      <span>Cria uma cópia completa (com páginas e imagens)</span>
+    </button>
+    <button type="button" data-tab-act="delete" role="menuitem" class="danger">
+      <strong>Apagar</strong>
+      <span>Remove a pasta do mapa de vez</span>
+    </button>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
