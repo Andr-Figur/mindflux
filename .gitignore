@@ -5,6 +5,8 @@ dist/
 # Rust / Tauri build artifacts
 src-tauri/target/
 src-tauri/gen/
+*.exe
+
 
 # OS & Editors
 .DS_Store
