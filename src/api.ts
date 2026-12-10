@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import type {
   AppConfig,
   ExecucaoFile,
@@ -28,17 +28,16 @@ export const api = {
     return typeof selected === "string" ? selected : null;
   },
 
-  saveFileDialog: async (
+  saveFileDialog: (
     defaultName: string,
     extName: string,
     extensions: string[]
-  ): Promise<string | null> => {
-    const target = await saveDialog({
-      defaultPath: defaultName,
-      filters: [{ name: extName, extensions }],
-    });
-    return typeof target === "string" ? target : null;
-  },
+  ): Promise<string | null> =>
+    invoke<string | null>("pick_export_path", {
+      defaultName,
+      extName,
+      extensions,
+    }),
 
   listMaps: () => invoke<MapFile[]>("list_maps"),
   loadMap: (slug: string) => invoke<MapFile>("load_map", { slug }),

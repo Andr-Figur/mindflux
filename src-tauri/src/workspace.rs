@@ -1,4 +1,7 @@
-use crate::fs_utils::{atomic_write_bytes, atomic_write_str, now_iso, safe_segment, slugify, today_ymd};
+use crate::fs_utils::{
+    atomic_write_bytes, atomic_write_str, now_iso, safe_image_rel_path, safe_segment, slugify,
+    today_ymd,
+};
 use crate::markdown::{build_mapa_md, render_node_page, split_frontmatter};
 use crate::models::*;
 use base64::Engine;
@@ -650,12 +653,8 @@ pub fn read_node_image_data_url(
     rel_path: &str,
 ) -> Result<String, String> {
     let safe_map = safe_segment(map_slug)?;
-    let normalized = rel_path.replace('\\', "/");
-    let file_name = normalized
-        .strip_prefix("imagens/")
-        .ok_or_else(|| "Caminho de imagem inválido".to_string())?;
-    let safe_file = safe_segment(file_name)?;
-    let path = root.join("mapas").join(&safe_map).join("imagens").join(&safe_file);
+    let safe_rel = safe_image_rel_path(rel_path)?;
+    let path = root.join("mapas").join(&safe_map).join(&safe_rel);
     let bytes = fs::read(&path)
         .map_err(|e| format!("Imagem não encontrada '{}': {}", path.display(), e))?;
     let mime = match path.extension().and_then(|e| e.to_str()).unwrap_or("png").to_lowercase().as_str() {
@@ -1477,8 +1476,13 @@ pub fn accept_proposal_as_new_in_dir(root: &Path, prop_slug: &str) -> Result<Map
             fs::create_dir_all(&d).map_err(|e| e.to_string())?;
             if let Ok(entries) = fs::read_dir(&s) {
                 for entry in entries.flatten() {
-                    if entry.path().is_file() {
-                        let _ = fs::copy(entry.path(), d.join(entry.file_name()));
+                    let ft = entry.file_type();
+                    if ft.map(|t| t.is_file() && !t.is_symlink()).unwrap_or(false) {
+                        if let Some(fname) = entry.file_name().to_str() {
+                            if let Ok(safe_name) = safe_segment(fname) {
+                                let _ = fs::copy(entry.path(), d.join(safe_name));
+                            }
+                        }
                     }
                 }
             }
@@ -1539,19 +1543,32 @@ pub fn merge_proposal_into_map_in_dir(
                 node.page = Some(format!("paginas/{}.md", new_id));
             }
         }
-        // Copy image if exists in proposal
-        if let Some(img_rel) = &node.image {
-            let src_img = prop_dir.join(img_rel);
-            if src_img.exists() {
-                let ext = src_img
-                    .extension()
-                    .and_then(|e| e.to_str())
-                    .unwrap_or("png");
-                let new_rel = format!("imagens/{}.{}", new_id, ext);
-                if let Ok(bytes) = fs::read(&src_img) {
-                    if atomic_write_bytes(&dst_dir.join(&new_rel), &bytes).is_ok() {
-                        node.image = Some(new_rel);
+        // Copy image if exists in proposal (strictly validated against traversal / absolute paths)
+        if let Some(img_rel) = node.image.clone() {
+            match safe_image_rel_path(&img_rel) {
+                Ok(safe_rel) => {
+                    let src_img = prop_dir.join(&safe_rel);
+                    let is_safe_file = fs::symlink_metadata(&src_img)
+                        .map(|m| m.is_file() && !m.file_type().is_symlink())
+                        .unwrap_or(false);
+                    if is_safe_file {
+                        let ext = src_img
+                            .extension()
+                            .and_then(|e| e.to_str())
+                            .unwrap_or("png");
+                        let new_rel = format!("imagens/{}.{}", new_id, ext);
+                        if let Ok(bytes) = fs::read(&src_img) {
+                            if atomic_write_bytes(&dst_dir.join(&new_rel), &bytes).is_ok() {
+                                node.image = Some(new_rel);
+                            }
+                        }
+                    } else {
+                        node.image = None;
                     }
+                }
+                Err(_) => {
+                    // Block traversal or absolute paths silently by stripping invalid image ref
+                    node.image = None;
                 }
             }
         }
@@ -1774,5 +1791,34 @@ mod tests {
         let ics = export_ics_in_dir(root).unwrap();
         assert!(ics.contains("BEGIN:VEVENT"));
         assert!(ics.contains("Publicar release"));
+    }
+
+    #[test]
+    fn merge_proposal_blocks_image_path_traversal_and_absolute_paths() {
+        let dir = tempdir().unwrap();
+        let root = dir.path();
+        let target = create_map_in_dir(root, "Destino").unwrap();
+
+        // Create a sensitive file outside proposta dir
+        fs::write(root.join("secret.txt"), "top-secret").unwrap();
+
+        let prop_dir = root.join("propostas/maliciosa");
+        fs::create_dir_all(&prop_dir).unwrap();
+        let prop_json = serde_json::json!({
+            "version": 4,
+            "id": "maliciosa",
+            "title": "Proposta suspeita",
+            "nodes": [
+                { "id": "p1", "text": "Traversal", "image": "../../secret.txt" },
+                { "id": "p2", "text": "Absoluto", "image": "C:\\Windows\\win.ini" }
+            ],
+            "edges": []
+        });
+        fs::write(prop_dir.join("mapa.json"), prop_json.to_string()).unwrap();
+
+        let merged = merge_proposal_into_map_in_dir(root, "maliciosa", &target.id).unwrap();
+        assert_eq!(merged.nodes.len(), 3);
+        // Malicious image references must be stripped and never copied
+        assert!(merged.nodes.iter().all(|n| n.image.is_none()));
     }
 }

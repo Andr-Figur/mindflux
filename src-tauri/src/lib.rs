@@ -4,10 +4,38 @@ pub mod markdown;
 pub mod models;
 pub mod workspace;
 
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use tauri::Manager;
+
+pub struct ApprovedExportPaths(pub Mutex<HashSet<PathBuf>>);
+
+pub fn sync_asset_protocol_scope(app: &tauri::AppHandle, prev_dir: Option<&str>, new_dir: Option<&str>) {
+    let scope = app.asset_protocol_scope();
+    if let Some(old) = prev_dir {
+        if new_dir != Some(old) {
+            let _ = scope.forbid_directory(Path::new(old), true);
+        }
+    }
+    if let Some(dir) = new_dir {
+        let p = Path::new(dir);
+        if p.exists() {
+            let _ = scope.allow_directory(p, true);
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .manage(ApprovedExportPaths(Mutex::new(HashSet::new())))
         .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let cfg = workspace::load_config();
+            sync_asset_protocol_scope(app.handle(), None, cfg.workspace_dir.as_deref());
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             commands::get_config,
             commands::update_config,
@@ -29,6 +57,7 @@ pub fn run() {
             commands::export_portable_json,
             commands::export_map_markdown,
             commands::export_ics,
+            commands::pick_export_path,
             commands::write_export_file,
             commands::get_execution_summary,
             commands::global_search,

@@ -62,6 +62,52 @@ pub fn safe_segment(seg: &str) -> Result<String, String> {
     Ok(s.to_string())
 }
 
+/// Validates a relative node image path (must be `imagens/<safe_filename>`).
+/// Rejects absolute paths, drive prefixes, `..` traversal, and nested subdirectories.
+pub fn safe_image_rel_path(rel: &str) -> Result<std::path::PathBuf, String> {
+    let normalized = rel.trim().replace('\\', "/");
+    let path = Path::new(&normalized);
+    if path.is_absolute() {
+        return Err(format!("Caminho de imagem absoluto bloqueado: '{}'", rel));
+    }
+    let mut comps = path.components();
+    let first = comps.next();
+    let second = comps.next();
+    if comps.next().is_some() {
+        return Err(format!("Caminho de imagem inválido (subdiretórios não permitidos): '{}'", rel));
+    }
+    match (first, second) {
+        (Some(std::path::Component::Normal(dir)), Some(std::path::Component::Normal(file)))
+            if dir == "imagens" =>
+        {
+            let file_str = file
+                .to_str()
+                .ok_or_else(|| "Nome de imagem inválido (UTF-8)".to_string())?;
+            let safe_file = safe_segment(file_str)?;
+            Ok(std::path::PathBuf::from("imagens").join(safe_file))
+        }
+        _ => Err(format!(
+            "Caminho de imagem fora de imagens/ bloqueado: '{}'",
+            rel
+        )),
+    }
+}
+
+pub fn validate_export_extension(path: &Path) -> Result<String, String> {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    match ext.as_str() {
+        "json" | "md" | "ics" => Ok(ext),
+        _ => Err(format!(
+            "Extensão '.{}' não permitida para exportação. Permitidas: .json, .md, .ics",
+            ext
+        )),
+    }
+}
+
 /// Writes bytes safely with retry logic tailored for Google DriveFS on Windows.
 /// Uses write-to-temp + atomic rename when possible, with short backoff retries
 /// in case DriveFS momentarily locks the destination file while syncing.
@@ -146,5 +192,21 @@ mod tests {
         assert!(safe_segment("foo/bar").is_err());
         assert!(safe_segment("a\\b").is_err());
         assert!(safe_segment("n1").is_ok());
+    }
+
+    #[test]
+    fn validates_image_rel_paths_and_export_extensions() {
+        assert!(safe_image_rel_path("imagens/n1.png").is_ok());
+        assert!(safe_image_rel_path("imagens/../../secret.png").is_err());
+        assert!(safe_image_rel_path("../secret.png").is_err());
+        assert!(safe_image_rel_path("C:\\Windows\\system.ini").is_err());
+        assert!(safe_image_rel_path("/etc/passwd").is_err());
+        assert!(safe_image_rel_path("outra/n1.png").is_err());
+
+        assert!(validate_export_extension(Path::new("mapa.json")).is_ok());
+        assert!(validate_export_extension(Path::new("mapa.MD")).is_ok());
+        assert!(validate_export_extension(Path::new("agenda.ics")).is_ok());
+        assert!(validate_export_extension(Path::new("script.bat")).is_err());
+        assert!(validate_export_extension(Path::new("virus.exe")).is_err());
     }
 }
