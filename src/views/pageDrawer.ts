@@ -159,6 +159,10 @@ function schedulePageSave(): void {
   pageSaveTimer = window.setTimeout(async () => {
     try {
       const saved = await api.saveNodePage(mapId, nodeId, body);
+      const map = state.maps.find((m) => m.id === mapId);
+      if (map && saved.diskMtimeMs != null) {
+        map.diskMtimeMs = saved.diskMtimeMs;
+      }
       const node = getNode(nodeId);
       if (node && !node.page) {
         node.page = saved.path;

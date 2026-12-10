@@ -12,6 +12,13 @@ pub fn today_ymd() -> String {
     Local::now().format("%Y-%m-%d").to_string()
 }
 
+pub fn file_mtime_ms(path: &Path) -> Option<u64> {
+    let meta = fs::metadata(path).ok()?;
+    let modified = meta.modified().ok()?;
+    let dur = modified.duration_since(UNIX_EPOCH).ok()?;
+    Some(dur.as_millis() as u64)
+}
+
 pub fn slugify(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut prev_dash = false;

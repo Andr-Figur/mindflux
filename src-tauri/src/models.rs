@@ -312,12 +312,30 @@ pub struct WorkspaceStatus {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct LoadedMap {
+    #[serde(flatten)]
+    pub map: MapFile,
+    pub disk_mtime_ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveMapResult {
+    pub status: String, // "saved" | "conflict"
+    pub map: MapFile,
+    pub disk_map: Option<MapFile>,
+    pub disk_mtime_ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct NodePageData {
     pub map_id: String,
     pub node_id: String,
     pub path: String,
     pub body: String,
     pub exists: bool,
+    pub disk_mtime_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

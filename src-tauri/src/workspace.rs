@@ -1,6 +1,6 @@
 use crate::fs_utils::{
-    atomic_write_bytes, atomic_write_str, now_iso, safe_image_rel_path, safe_segment, slugify,
-    today_ymd,
+    atomic_write_bytes, atomic_write_str, file_mtime_ms, now_iso, safe_image_rel_path,
+    safe_segment, slugify, today_ymd,
 };
 use crate::markdown::{build_mapa_md, render_node_page, split_frontmatter};
 use crate::models::*;
@@ -343,6 +343,133 @@ fn read_all_pages_for_map(map_dir: &Path) -> HashMap<String, String> {
     out
 }
 
+pub fn map_mtime_ms(root: &Path, slug: &str) -> Option<u64> {
+    let safe = safe_segment(slug).ok()?;
+    file_mtime_ms(&root.join("mapas").join(safe).join("mapa.json"))
+}
+
+pub fn wrap_loaded_map(root: &Path, map: MapFile) -> LoadedMap {
+    let mtime = map_mtime_ms(root, &map.id);
+    LoadedMap {
+        map,
+        disk_mtime_ms: mtime,
+    }
+}
+
+pub fn save_map_checked_in_dir(
+    root: &Path,
+    map: MapFile,
+    expected_mtime_ms: Option<u64>,
+    force: bool,
+) -> Result<SaveMapResult, String> {
+    ensure_workspace_layout(root)?;
+    let safe_id = safe_segment(&map.id)?;
+    let json_path = root.join("mapas").join(&safe_id).join("mapa.json");
+
+    if !force {
+        if let (Some(expected), Some(actual)) = (expected_mtime_ms, file_mtime_ms(&json_path)) {
+            if actual != expected {
+                let disk_map = load_map_from_dir(root, &safe_id)?;
+                return Ok(SaveMapResult {
+                    status: "conflict".into(),
+                    map,
+                    disk_map: Some(disk_map),
+                    disk_mtime_ms: Some(actual),
+                });
+            }
+        }
+    }
+
+    let saved = save_map_in_dir(root, map, true)?;
+    let mtime = file_mtime_ms(&json_path);
+    Ok(SaveMapResult {
+        status: "saved".into(),
+        map: saved,
+        disk_map: None,
+        disk_mtime_ms: mtime,
+    })
+}
+
+pub fn merge_external_maps(local: &MapFile, disk: &MapFile) -> MapFile {
+    let mut merged = disk.clone();
+    if !local.title.trim().is_empty() && local.title != disk.title {
+        merged.title = local.title.clone();
+    }
+    merged.view = local.view.clone();
+
+    let mut disk_idx: HashMap<String, usize> = merged
+        .nodes
+        .iter()
+        .enumerate()
+        .map(|(i, n)| (n.id.clone(), i))
+        .collect();
+
+    for ln in &local.nodes {
+        if let Some(&idx) = disk_idx.get(&ln.id) {
+            let dn = &mut merged.nodes[idx];
+            // Combine tags and links as union so neither side loses references
+            for t in &ln.tags {
+                if !dn.tags.contains(t) {
+                    dn.tags.push(t.clone());
+                }
+            }
+            for l in &ln.links {
+                if !dn.links.contains(l) {
+                    dn.links.push(l.clone());
+                }
+            }
+            // Keep local spatial layout & rich formatting edits while preserving external additions
+            dn.x = ln.x;
+            dn.y = ln.y;
+            dn.width = ln.width;
+            dn.collapsed = ln.collapsed;
+            if ln.text != dn.text && !ln.text.trim().is_empty() {
+                dn.text = ln.text.clone();
+                dn.html = ln.html.clone();
+            }
+            if dn.area.is_none() && ln.area.is_some() {
+                dn.area = ln.area.clone();
+            }
+            if dn.due.is_none() && ln.due.is_some() {
+                dn.due = ln.due.clone();
+            }
+            if dn.start.is_none() && ln.start.is_some() {
+                dn.start = ln.start.clone();
+            }
+            if dn.image.is_none() && ln.image.is_some() {
+                dn.image = ln.image.clone();
+            }
+            if dn.page.is_none() && ln.page.is_some() {
+                dn.page = ln.page.clone();
+            }
+            if ln.next {
+                dn.next = true;
+            }
+        } else {
+            let new_idx = merged.nodes.len();
+            merged.nodes.push(ln.clone());
+            disk_idx.insert(ln.id.clone(), new_idx);
+        }
+    }
+
+    let mut edge_pairs: HashSet<(String, String)> = merged
+        .edges
+        .iter()
+        .map(|e| (e.from.clone(), e.to.clone()))
+        .collect();
+    for le in &local.edges {
+        if disk_idx.contains_key(&le.from)
+            && disk_idx.contains_key(&le.to)
+            && !edge_pairs.contains(&(le.from.clone(), le.to.clone()))
+        {
+            edge_pairs.insert((le.from.clone(), le.to.clone()));
+            merged.edges.push(le.clone());
+        }
+    }
+
+    merged
+}
+
 pub fn load_map_from_dir(root: &Path, slug: &str) -> Result<MapFile, String> {
     let safe = safe_segment(slug)?;
     let map_dir = root.join("mapas").join(&safe);
@@ -680,21 +807,23 @@ pub fn load_node_page_in_dir(
     let full = root.join("mapas").join(&safe_map).join(&rel);
     if !full.exists() {
         return Ok(NodePageData {
-            map_id: safe_map,
+            map_id: safe_map.clone(),
             node_id: safe_node,
             path: rel,
             body: String::new(),
             exists: false,
+            disk_mtime_ms: map_mtime_ms(root, &safe_map),
         });
     }
     let raw = fs::read_to_string(&full).map_err(|e| e.to_string())?;
     let (_, body) = split_frontmatter(&raw);
     Ok(NodePageData {
-        map_id: safe_map,
+        map_id: safe_map.clone(),
         node_id: safe_node,
         path: rel,
         body,
         exists: true,
+        disk_mtime_ms: map_mtime_ms(root, &safe_map),
     })
 }
 
@@ -723,11 +852,12 @@ pub fn save_node_page_in_dir(
     save_map_in_dir(root, map, true)?;
 
     Ok(NodePageData {
-        map_id: safe_map,
+        map_id: safe_map.clone(),
         node_id: safe_node,
         path: rel,
         body: body.to_string(),
         exists: true,
+        disk_mtime_ms: map_mtime_ms(root, &safe_map),
     })
 }
 
@@ -1820,5 +1950,48 @@ mod tests {
         assert_eq!(merged.nodes.len(), 3);
         // Malicious image references must be stripped and never copied
         assert!(merged.nodes.iter().all(|n| n.image.is_none()));
+    }
+
+    #[test]
+    fn detects_external_edit_conflict_and_merges_safely() {
+        let dir = tempdir().unwrap();
+        let root = dir.path();
+        let mut local = create_map_in_dir(root, "Projeto Drive").unwrap();
+        let initial_mtime = map_mtime_ms(root, &local.id).unwrap();
+
+        // Simulate external agent (Blue) modifying mapa.json on disk with a new node
+        let mut disk = load_map_from_dir(root, &local.id).unwrap();
+        let mut blue_node = disk.nodes[0].clone();
+        blue_node.id = "blue1".into();
+        blue_node.text = "Sugestão do Blue".into();
+        disk.nodes.push(blue_node);
+        save_map_in_dir(root, disk, false).unwrap();
+
+        // Advance mtime explicitly so test is deterministic on coarse FS timers
+        let json_path = root.join("mapas").join(&local.id).join("mapa.json");
+        let future = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&json_path)
+            .unwrap()
+            .set_modified(future)
+            .unwrap();
+
+        // Local user also adds a node and tries to save with old expected_mtime_ms
+        let mut local_node = local.nodes[0].clone();
+        local_node.id = "local1".into();
+        local_node.text = "Nota local".into();
+        local.nodes.push(local_node);
+
+        let res = save_map_checked_in_dir(root, local.clone(), Some(initial_mtime), false).unwrap();
+        assert_eq!(res.status, "conflict");
+        let disk_ver = res.disk_map.unwrap();
+        assert!(disk_ver.nodes.iter().any(|n| n.id == "blue1"));
+        assert!(!disk_ver.nodes.iter().any(|n| n.id == "local1"));
+
+        // Merge preserves both Blue's node and local node
+        let merged = merge_external_maps(&local, &disk_ver);
+        assert!(merged.nodes.iter().any(|n| n.id == "blue1"));
+        assert!(merged.nodes.iter().any(|n| n.id == "local1"));
     }
 }

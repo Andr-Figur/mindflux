@@ -1,4 +1,5 @@
 import { api } from "../api";
+import { saveMapWithConflictCheck } from "../saveMap";
 import { state } from "../state";
 import type { ExecTaskItem } from "../types";
 import { $, escapeHtml, todayYmd, toast } from "../utils";
@@ -125,9 +126,7 @@ export async function renderTodayWeekView(cb: ExecutionViewCallbacks): Promise<v
       node.status = "feito";
       node.doneAt = todayYmd();
       node.next = false;
-      const saved = await api.saveMap(map);
-      const idx = state.maps.findIndex((m) => m.id === saved.id);
-      if (idx >= 0) state.maps[idx] = saved;
+      await saveMapWithConflictCheck(map, () => void renderTodayWeekView(cb));
       toast("Tarefa concluída!");
       void renderTodayWeekView(cb);
     });

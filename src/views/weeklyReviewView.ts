@@ -1,4 +1,5 @@
 import { api } from "../api";
+import { saveMapWithConflictCheck } from "../saveMap";
 import { state } from "../state";
 import { $, escapeHtml, todayYmd, toast } from "../utils";
 import type { ExecutionViewCallbacks } from "./objectivesView";
@@ -144,9 +145,7 @@ export async function renderWeeklyReviewView(cb: ExecutionViewCallbacks): Promis
       if (!map || !node) return;
       node.status = st;
       node.doneAt = st === "feito" ? todayYmd() : null;
-      const saved = await api.saveMap(map);
-      const idx = state.maps.findIndex((m) => m.id === saved.id);
-      if (idx >= 0) state.maps[idx] = saved;
+      await saveMapWithConflictCheck(map, () => void renderWeeklyReviewView(cb));
       movedStalled.push(`${node.text.slice(0, 60)} → ${st}`);
       toast(`Status atualizado para ${st}`);
       void renderWeeklyReviewView(cb);

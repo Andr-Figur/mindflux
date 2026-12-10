@@ -2185,6 +2185,7 @@ code {
   font-size: 0.86rem;
   color: var(--text-dim);
   line-height: 1.45;
+  white-space: pre-line;
 }
 
 .dialog-input {

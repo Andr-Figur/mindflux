@@ -39,46 +39,66 @@ pub fn set_workspace_dir(app: tauri::AppHandle, path: String) -> Result<Workspac
 }
 
 #[tauri::command]
-pub fn list_maps() -> Result<Vec<MapFile>, String> {
+pub fn list_maps() -> Result<Vec<LoadedMap>, String> {
     let root = workspace::active_workspace_dir()?;
-    workspace::list_all_maps_in_dir(&root)
+    let maps = workspace::list_all_maps_in_dir(&root)?;
+    Ok(maps
+        .into_iter()
+        .map(|m| workspace::wrap_loaded_map(&root, m))
+        .collect())
 }
 
 #[tauri::command]
-pub fn load_map(slug: String) -> Result<MapFile, String> {
+pub fn load_map(slug: String) -> Result<LoadedMap, String> {
     let root = workspace::active_workspace_dir()?;
-    workspace::load_map_from_dir(&root, &slug)
+    let m = workspace::load_map_from_dir(&root, &slug)?;
+    Ok(workspace::wrap_loaded_map(&root, m))
 }
 
 #[tauri::command]
-pub fn save_map(map: MapFile) -> Result<MapFile, String> {
+pub fn save_map(
+    map: MapFile,
+    expected_mtime_ms: Option<u64>,
+    force: Option<bool>,
+) -> Result<SaveMapResult, String> {
     let root = workspace::active_workspace_dir()?;
-    workspace::save_map_in_dir(&root, map, true)
+    workspace::save_map_checked_in_dir(&root, map, expected_mtime_ms, force.unwrap_or(false))
 }
 
 #[tauri::command]
-pub fn create_map(title: String) -> Result<MapFile, String> {
+pub fn merge_and_save_map(local_map: MapFile, disk_map: MapFile) -> Result<SaveMapResult, String> {
     let root = workspace::active_workspace_dir()?;
-    workspace::create_map_in_dir(&root, &title)
+    let merged = workspace::merge_external_maps(&local_map, &disk_map);
+    workspace::save_map_checked_in_dir(&root, merged, None, true)
 }
 
 #[tauri::command]
-pub fn open_or_create_vida_map() -> Result<MapFile, String> {
+pub fn create_map(title: String) -> Result<LoadedMap, String> {
+    let root = workspace::active_workspace_dir()?;
+    let m = workspace::create_map_in_dir(&root, &title)?;
+    Ok(workspace::wrap_loaded_map(&root, m))
+}
+
+#[tauri::command]
+pub fn open_or_create_vida_map() -> Result<LoadedMap, String> {
     let root = workspace::active_workspace_dir()?;
     let cfg = workspace::load_config();
-    workspace::create_or_open_vida_map(&root, &cfg.areas)
+    let m = workspace::create_or_open_vida_map(&root, &cfg.areas)?;
+    Ok(workspace::wrap_loaded_map(&root, m))
 }
 
 #[tauri::command]
-pub fn duplicate_map(slug: String) -> Result<MapFile, String> {
+pub fn duplicate_map(slug: String) -> Result<LoadedMap, String> {
     let root = workspace::active_workspace_dir()?;
-    workspace::duplicate_map_in_dir(&root, &slug)
+    let m = workspace::duplicate_map_in_dir(&root, &slug)?;
+    Ok(workspace::wrap_loaded_map(&root, m))
 }
 
 #[tauri::command]
-pub fn rename_map(slug: String, new_title: String) -> Result<MapFile, String> {
+pub fn rename_map(slug: String, new_title: String) -> Result<LoadedMap, String> {
     let root = workspace::active_workspace_dir()?;
-    workspace::rename_map_in_dir(&root, &slug, &new_title)
+    let m = workspace::rename_map_in_dir(&root, &slug, &new_title)?;
+    Ok(workspace::wrap_loaded_map(&root, m))
 }
 
 #[tauri::command]

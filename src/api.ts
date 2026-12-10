@@ -7,6 +7,7 @@ import type {
   MapFile,
   NodePageData,
   ProposalSummary,
+  SaveMapResult,
   SearchResult,
   WeeklyReviewPayload,
   WorkspaceStatus,
@@ -41,7 +42,14 @@ export const api = {
 
   listMaps: () => invoke<MapFile[]>("list_maps"),
   loadMap: (slug: string) => invoke<MapFile>("load_map", { slug }),
-  saveMap: (map: MapFile) => invoke<MapFile>("save_map", { map }),
+  saveMap: (map: MapFile, expectedMtimeMs?: number | null, force = false) =>
+    invoke<SaveMapResult>("save_map", {
+      map,
+      expectedMtimeMs: expectedMtimeMs ?? map.diskMtimeMs ?? null,
+      force,
+    }),
+  mergeAndSaveMap: (localMap: MapFile, diskMap: MapFile) =>
+    invoke<SaveMapResult>("merge_and_save_map", { localMap, diskMap }),
   createMap: (title: string) => invoke<MapFile>("create_map", { title }),
   openOrCreateVidaMap: () => invoke<MapFile>("open_or_create_vida_map"),
   duplicateMap: (slug: string) => invoke<MapFile>("duplicate_map", { slug }),

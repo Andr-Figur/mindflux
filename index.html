@@ -432,6 +432,19 @@
     </div>
   </div>
 
+  <!-- External Edit Conflict Modal (e.g. Blue edited mapa.json via Google Drive) -->
+  <div id="conflict-overlay" class="modal-overlay hidden" aria-hidden="true">
+    <div class="modal-card modal-sm" role="dialog" aria-labelledby="conflict-title">
+      <h3 id="conflict-title">⚠ Mapa alterado externamente</h3>
+      <p id="conflict-message" class="dialog-message"></p>
+      <div class="setup-actions">
+        <button type="button" id="conflict-merge" class="btn btn-primary btn-block">🔀 Mesclar alterações (recomendado)</button>
+        <button type="button" id="conflict-reload" class="btn btn-secondary btn-block">↻ Recarregar versão do disco</button>
+        <button type="button" id="conflict-overwrite" class="btn btn-ghost btn-block danger">Sobrescrever com minha versão</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Active Tab Context Menu -->
   <div id="tab-menu" class="popover tab-menu hidden" role="menu">
     <button type="button" data-tab-act="close" role="menuitem">

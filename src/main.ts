@@ -28,6 +28,7 @@ import {
   setSpellLang,
 } from "./canvas/richtext";
 import { activeMap, getMapById, state } from "./state";
+import { saveMapWithConflictCheck } from "./saveMap";
 import type { AppView, NodeStatus, ThemeMode, WorkspaceStatus } from "./types";
 import { $, closePopovers, todayYmd, toast } from "./utils";
 import { closeInboxDrawer, initInboxDrawer, openInboxDrawer, refreshInbox } from "./views/inboxDrawer";
@@ -111,11 +112,15 @@ async function flushSaveMap(mapId: string): Promise<void> {
   const map = getMapById(mapId);
   if (!map) return;
   try {
-    const saved = await api.saveMap(map);
-    const idx = state.maps.findIndex((m) => m.id === saved.id);
-    if (idx >= 0) state.maps[idx] = saved;
-    state.dirtyMapIds.delete(mapId);
-    setSaveIndicator("saved");
+    const saved = await saveMapWithConflictCheck(map, () => {
+      renderTabs();
+      renderAll();
+      renderLibraryList();
+    });
+    if (saved) {
+      state.dirtyMapIds.delete(mapId);
+      setSaveIndicator("saved");
+    }
   } catch (err) {
     console.error("Erro ao salvar mapa:", err);
     setSaveIndicator("error");

@@ -44,6 +44,7 @@ pub fn run() {
             commands::list_maps,
             commands::load_map,
             commands::save_map,
+            commands::merge_and_save_map,
             commands::create_map,
             commands::open_or_create_vida_map,
             commands::duplicate_map,

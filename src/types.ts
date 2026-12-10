@@ -74,6 +74,14 @@ export interface MapFile {
   connections?: unknown[];
   relatedTo?: unknown[];
   aiHints?: Record<string, string>;
+  diskMtimeMs?: number | null;
+}
+
+export interface SaveMapResult {
+  status: "saved" | "conflict";
+  map: MapFile;
+  diskMap: MapFile | null;
+  diskMtimeMs: number | null;
 }
 
 export interface NodePageData {
@@ -82,6 +90,7 @@ export interface NodePageData {
   path: string;
   body: string;
   exists: boolean;
+  diskMtimeMs?: number | null;
 }
 
 export interface SearchResult {

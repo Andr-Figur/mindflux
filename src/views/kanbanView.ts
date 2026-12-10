@@ -1,4 +1,4 @@
-import { api } from "../api";
+import { saveMapWithConflictCheck } from "../saveMap";
 import { STATUS_META, state } from "../state";
 import type { MindNode, NodeStatus } from "../types";
 import { $, escapeHtml, todayYmd, toast } from "../utils";
@@ -190,9 +190,7 @@ export function renderKanbanView(cb: ExecutionViewCallbacks): void {
       node.status = newStatus;
       node.doneAt = newStatus === "feito" ? todayYmd() : null;
       try {
-        const saved = await api.saveMap(map);
-        const idx = state.maps.findIndex((m) => m.id === saved.id);
-        if (idx >= 0) state.maps[idx] = saved;
+        await saveMapWithConflictCheck(map, () => renderKanbanView(cb));
         renderKanbanView(cb);
         toast(`Movido para ${STATUS_META[newStatus].label}`);
       } catch (err) {
