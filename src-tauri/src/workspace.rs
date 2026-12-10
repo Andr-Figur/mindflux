@@ -5,7 +5,7 @@ use crate::fs_utils::{
 use crate::markdown::{build_mapa_md, render_node_page, split_frontmatter};
 use crate::models::*;
 use base64::Engine;
-use chrono::{DateTime, Duration, Local, NaiveDate, TimeZone};
+use chrono::{DateTime, Duration, Local, NaiveDate, TimeZone, Utc};
 use directories::ProjectDirs;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -504,6 +504,43 @@ pub fn list_all_maps_in_dir(root: &Path) -> Result<Vec<MapFile>, String> {
     Ok(maps)
 }
 
+fn cleanup_removed_node_assets(map_dir: &Path, prev_nodes: &[Node], current_nodes: &[Node]) {
+    let keep_ids: HashSet<&str> = current_nodes.iter().map(|n| n.id.as_str()).collect();
+    let removed_ids: HashSet<&str> = prev_nodes
+        .iter()
+        .map(|n| n.id.as_str())
+        .filter(|id| !keep_ids.contains(id))
+        .collect();
+    if removed_ids.is_empty() {
+        return;
+    }
+
+    let pages_dir = map_dir.join("paginas");
+    let images_dir = map_dir.join("imagens");
+
+    for id in &removed_ids {
+        if let Ok(safe_id) = safe_segment(id) {
+            let page_file = pages_dir.join(format!("{}.md", safe_id));
+            if page_file.exists() {
+                let _ = fs::remove_file(&page_file);
+            }
+        }
+    }
+
+    if let Ok(entries) = fs::read_dir(&images_dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_file() {
+                if let Some(stem) = p.file_stem().and_then(|s| s.to_str()) {
+                    if removed_ids.contains(stem) {
+                        let _ = fs::remove_file(&p);
+                    }
+                }
+            }
+        }
+    }
+}
+
 pub fn save_map_in_dir(root: &Path, mut map: MapFile, rebuild_global: bool) -> Result<MapFile, String> {
     ensure_workspace_layout(root)?;
     let safe_id = safe_segment(&map.id)?;
@@ -512,6 +549,11 @@ pub fn save_map_in_dir(root: &Path, mut map: MapFile, rebuild_global: bool) -> R
 
     let map_dir = root.join("mapas").join(&safe_id);
     fs::create_dir_all(&map_dir).map_err(|e| e.to_string())?;
+
+    // Clean up paginas/<id>.md and imagens/<id>.* for nodes deleted since previous save
+    if let Ok(prev_map) = load_map_from_dir(root, &safe_id) {
+        cleanup_removed_node_assets(&map_dir, &prev_map.nodes, &map.nodes);
+    }
 
     normalize_map(&mut map, Some(&map_dir));
 
@@ -543,6 +585,10 @@ pub fn save_map_in_dir(root: &Path, mut map: MapFile, rebuild_global: bool) -> R
 
     if rebuild_global {
         let _ = rebuild_index_and_execution(root);
+        // Reload if rebuild updated computed `progress` fields on this map
+        if let Ok(refreshed) = load_map_from_dir(root, &safe_id) {
+            return Ok(refreshed);
+        }
     }
 
     Ok(map)
@@ -624,7 +670,7 @@ pub fn create_or_open_vida_map(root: &Path, areas: &[String]) -> Result<MapFile,
         page: None,
         image: None,
         links: Vec::new(),
-        kind: "objetivo".into(),
+        kind: "ideia".into(),
         area: None,
         due: None,
         start: None,
@@ -870,7 +916,9 @@ fn parse_ymd(s: &str) -> Option<NaiveDate> {
     NaiveDate::parse_from_str(&prefix, "%Y-%m-%d").ok()
 }
 
-pub fn compute_index_and_execution(maps: &[MapFile]) -> (IndexFile, ExecucaoFile) {
+pub fn compute_index_and_execution(
+    maps: &[MapFile],
+) -> (IndexFile, ExecucaoFile, HashMap<(String, String), u8>) {
     let now = now_iso();
     let today = Local::now().date_naive();
     let week_ahead = today + Duration::days(7);
@@ -943,6 +991,7 @@ pub fn compute_index_and_execution(maps: &[MapFile]) -> (IndexFile, ExecucaoFile
     let mut proximos_passos = Vec::new();
     let mut objetivos = Vec::new();
     let mut feitos_semana = Vec::new();
+    let mut computed_progress: HashMap<NodeKey, u8> = HashMap::new();
 
     for m in maps {
         for n in &m.nodes {
@@ -990,8 +1039,9 @@ pub fn compute_index_and_execution(maps: &[MapFile]) -> (IndexFile, ExecucaoFile
                 }
             }
 
-            // Objectives rollup (BFS connected projects & tasks)
-            if n.kind == "objetivo" {
+            // Progress rollup for objectives (excluding vida-root) and projects
+            let is_vida_root = n.id == "vida-root";
+            if (n.kind == "objetivo" || n.kind == "projeto") && !is_vida_root {
                 let start_key = (m.id.clone(), n.id.clone());
                 let mut visited: HashSet<NodeKey> = HashSet::new();
                 let mut queue: VecDeque<NodeKey> = VecDeque::new();
@@ -1011,8 +1061,10 @@ pub fn compute_index_and_execution(maps: &[MapFile]) -> (IndexFile, ExecucaoFile
                             let Some(&(nb_map, nb_node)) = all_nodes.get(nb) else {
                                 continue;
                             };
-                            // Don't cross into unrelated parent objectives
-                            if nb_node.kind == "objetivo" && *nb != start_key {
+                            // Don't cross into unrelated parent objectives or vida-root
+                            if (nb_node.kind == "objetivo" || nb_node.id == "vida-root")
+                                && *nb != start_key
+                            {
                                 continue;
                             }
                             visited.insert(nb.clone());
@@ -1039,37 +1091,41 @@ pub fn compute_index_and_execution(maps: &[MapFile]) -> (IndexFile, ExecucaoFile
                 } else if n.status == "feito" {
                     100
                 } else {
-                    n.progress.unwrap_or(0)
+                    0
                 };
 
-                let (next_step, next_step_ref) = if let Some((pm, pn)) = first_next {
-                    proximos_passos.push(ExecNextStepItem {
+                computed_progress.insert(start_key, progress);
+
+                if n.kind == "objetivo" {
+                    let (next_step, next_step_ref) = if let Some((pm, pn)) = first_next {
+                        proximos_passos.push(ExecNextStepItem {
+                            mapa: m.id.clone(),
+                            id: n.id.clone(),
+                            objetivo: n.text.clone(),
+                            passo: pn.text.clone(),
+                            passo_mapa: pm.id.clone(),
+                            passo_id: pn.id.clone(),
+                        });
+                        (Some(pn.text.clone()), Some(format!("{}/{}", pm.id, pn.id)))
+                    } else {
+                        (None, None)
+                    };
+
+                    objetivos.push(ExecObjectiveItem {
                         mapa: m.id.clone(),
+                        mapa_titulo: m.title.clone(),
                         id: n.id.clone(),
-                        objetivo: n.text.clone(),
-                        passo: pn.text.clone(),
-                        passo_mapa: pm.id.clone(),
-                        passo_id: pn.id.clone(),
+                        texto: n.text.clone(),
+                        area: n.area.clone(),
+                        status: n.status.clone(),
+                        progress,
+                        due: n.due.clone(),
+                        next_step,
+                        next_step_ref,
+                        total_tasks,
+                        done_tasks,
                     });
-                    (Some(pn.text.clone()), Some(format!("{}/{}", pm.id, pn.id)))
-                } else {
-                    (None, None)
-                };
-
-                objetivos.push(ExecObjectiveItem {
-                    mapa: m.id.clone(),
-                    mapa_titulo: m.title.clone(),
-                    id: n.id.clone(),
-                    texto: n.text.clone(),
-                    area: n.area.clone(),
-                    status: n.status.clone(),
-                    progress,
-                    due: n.due.clone(),
-                    next_step,
-                    next_step_ref,
-                    total_tasks,
-                    done_tasks,
-                });
+                }
             }
         }
     }
@@ -1096,12 +1152,28 @@ pub fn compute_index_and_execution(maps: &[MapFile]) -> (IndexFile, ExecucaoFile
         feitos_semana,
     };
 
-    (index, execucao)
+    (index, execucao, computed_progress)
 }
 
 pub fn rebuild_index_and_execution(root: &Path) -> Result<(IndexFile, ExecucaoFile), String> {
-    let maps = list_all_maps_in_dir(root)?;
-    let (index, execucao) = compute_index_and_execution(&maps);
+    let mut maps = list_all_maps_in_dir(root)?;
+    let (index, execucao, computed_progress) = compute_index_and_execution(&maps);
+
+    // Persist computed progress back into each affected mapa.json & mapa.md
+    for map in &mut maps {
+        let mut changed = false;
+        for node in &mut map.nodes {
+            if let Some(&prog) = computed_progress.get(&(map.id.clone(), node.id.clone())) {
+                if node.progress != Some(prog) {
+                    node.progress = Some(prog);
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            let _ = save_map_in_dir(root, map.clone(), false);
+        }
+    }
 
     let index_json = serde_json::to_string_pretty(&index).map_err(|e| e.to_string())?;
     atomic_write_str(&root.join("indice.json"), &index_json)?;
@@ -1336,7 +1408,7 @@ pub fn export_ics_in_dir(root: &Path) -> Result<String, String> {
         "PRODID:-//MindFlux 2.0//PT-BR".into(),
         "CALSCALE:GREGORIAN".into(),
     ];
-    let stamp = Local::now().format("%Y%m%dT%H%M%S").to_string();
+    let stamp = Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
 
     let esc = |s: &str| {
         s.replace('\\', "\\\\")
@@ -1995,5 +2067,61 @@ mod tests {
         let merged = merge_external_maps(&local, &disk_ver);
         assert!(merged.nodes.iter().any(|n| n.id == "blue1"));
         assert!(merged.nodes.iter().any(|n| n.id == "local1"));
+    }
+
+    #[test]
+    fn cleanup_node_assets_persists_progress_excludes_vida_root_and_utc_ics() {
+        let dir = tempdir().unwrap();
+        let root = dir.path();
+
+        // 1. Vida map root must NOT appear in execucao.json objetivos
+        let mut vida = create_or_open_vida_map(root, &default_areas()).unwrap();
+        let mut proj = create_map_in_dir(root, "App").unwrap();
+        vida.nodes[1].links.push("app/n1".into());
+        save_map_in_dir(root, vida, true).unwrap();
+
+        proj.nodes[0].kind = "projeto".into();
+        let mut t1 = proj.nodes[0].clone();
+        t1.id = "t1".into();
+        t1.kind = "tarefa".into();
+        t1.status = "feito".into();
+        t1.due = Some(today_ymd());
+        let mut t2 = t1.clone();
+        t2.id = "t2".into();
+        t2.status = "fazendo".into();
+        proj.nodes.push(t1);
+        proj.nodes.push(t2);
+        proj.edges.push(Edge { id: "e1".into(), from: "n1".into(), to: "t1".into() });
+        proj.edges.push(Edge { id: "e2".into(), from: "n1".into(), to: "t2".into() });
+        save_map_in_dir(root, proj, true).unwrap();
+
+        let exec: ExecucaoFile =
+            serde_json::from_str(&fs::read_to_string(root.join("execucao.json")).unwrap()).unwrap();
+        assert!(!exec.objetivos.iter().any(|o| o.id == "vida-root"));
+
+        // 2. Progress must be persisted directly in mapa.json (both vida objective and app project)
+        let vida_disk = load_map_from_dir(root, "vida").unwrap();
+        let obj_node = vida_disk.nodes.iter().find(|n| n.id == "o-trabalho").unwrap();
+        assert_eq!(obj_node.progress, Some(50));
+        let app_disk = load_map_from_dir(root, "app").unwrap();
+        assert_eq!(app_disk.nodes[0].progress, Some(50));
+
+        // 3. ICS DTSTAMP must end in UTC 'Z'
+        let ics = export_ics_in_dir(root).unwrap();
+        let dtstamp_line = ics.lines().find(|l| l.starts_with("DTSTAMP:")).unwrap();
+        assert!(dtstamp_line.ends_with('Z'), "Expected UTC Z suffix, got: {}", dtstamp_line);
+
+        // 4. Deleting a node removes its paginas/<id>.md and imagens/<id>.*
+        let tiny_png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+        save_node_page_in_dir(root, "app", "t2", "Página temporária").unwrap();
+        save_node_image_in_dir(root, "app", "t2", tiny_png).unwrap();
+        assert!(root.join("mapas/app/paginas/t2.md").exists());
+        assert!(root.join("mapas/app/imagens/t2.png").exists());
+
+        let mut app_after = load_map_from_dir(root, "app").unwrap();
+        app_after.nodes.retain(|n| n.id != "t2");
+        save_map_in_dir(root, app_after, true).unwrap();
+        assert!(!root.join("mapas/app/paginas/t2.md").exists());
+        assert!(!root.join("mapas/app/imagens/t2.png").exists());
     }
 }
