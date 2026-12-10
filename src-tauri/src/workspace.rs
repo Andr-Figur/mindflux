@@ -1,6 +1,6 @@
 use crate::fs_utils::{
-    atomic_write_bytes, atomic_write_str, file_mtime_ms, now_iso, safe_image_rel_path,
-    safe_segment, slugify, today_ymd,
+    atomic_write_bytes, atomic_write_str, cleanup_stale_tmp_files, file_mtime_ms, now_iso,
+    safe_image_rel_path, safe_segment, slugify, today_ymd,
 };
 use crate::markdown::{build_mapa_md, render_node_page, split_frontmatter};
 use crate::models::*;
@@ -130,6 +130,8 @@ pub fn ensure_workspace_layout(root: &Path) -> Result<(), String> {
     if !inbox.exists() {
         atomic_write_str(&inbox, "# Inbox MindFlux\n\n")?;
     }
+    cleanup_stale_tmp_files(root, false);
+    cleanup_stale_tmp_files(&root.join("mapas"), true);
     Ok(())
 }
 
