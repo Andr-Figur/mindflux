@@ -790,6 +790,18 @@ code {
 
 .node.editing {
   z-index: 26;
+  cursor: default;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.node.editing .node-meta-strip,
+.node.editing .node-close,
+.node.editing .node-toggle,
+.node.editing .node-tags,
+.node.editing .node-links {
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .node.dimmed {
@@ -905,6 +917,13 @@ code {
   min-height: 1.4em;
   cursor: text;
   user-select: text;
+  -webkit-user-select: text;
+}
+
+.node-text div,
+.node-text p {
+  min-height: 1.35em;
+  margin: 0;
 }
 
 .node-text[contenteditable="true"] {

@@ -27,6 +27,7 @@ import {
   caretRangeFromPoint,
   clearSavedSelection,
   initRichTextCallbacks,
+  isToolbarInteracting,
   placeCaretAtEnd,
   setCaretOffset,
   syncColorSwatches,
@@ -43,6 +44,7 @@ export interface CanvasCallbacks {
 }
 
 let cb: CanvasCallbacks;
+let pointerStartedInText = false;
 
 const world = () => $("#world")!;
 const edgesSvg = () => document.querySelector<SVGSVGElement>("#edges")!;
@@ -301,14 +303,43 @@ export function renderNodes(): void {
     el.addEventListener("pointerdown", (e) => onNodePointerDown(e, node));
     el.addEventListener("click", (e) => onNodeClick(e, node));
 
-    // Invariant #1: clicking text puts caret at exact point via caretRangeFromPoint
+    // Invariant #1: clicking text puts caret at exact point without breaking mouse drag-selection!
     textEl.addEventListener("pointerdown", (e) => {
       if (state.tool === "connect" || state.tool === "disconnect") return;
       if (e.button !== 0) return; // Keep native spellcheck context menu on right-click!
       e.stopPropagation();
-      const range = caretRangeFromPoint(e.clientX, e.clientY);
+      pointerStartedInText = true;
+
+      // Already editing this box: let WebView2 handle native drag-selection, dblclick, triple-click!
+      if (state.editingNodeId === node.id && textEl.isContentEditable) {
+        return;
+      }
+
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const range = caretRangeFromPoint(startX, startY);
       selectNode(node.id, false);
-      startEditText(node.id, { caretRange: range });
+      startEditText(node.id, { caretRange: null });
+
+      // Only force exact caret range on a stationary click; if user drags, preserve their drag selection!
+      let dragged = false;
+      const onMove = (ev: PointerEvent) => {
+        if (Math.hypot(ev.clientX - startX, ev.clientY - startY) > 4) {
+          dragged = true;
+        }
+      };
+      const onUp = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        if (!dragged && range) {
+          const sel = window.getSelection();
+          if (!sel || sel.isCollapsed) {
+            tryApplyRange(textEl, range);
+          }
+        }
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
     });
     textEl.addEventListener("click", (e) => e.stopPropagation());
 
@@ -818,21 +849,24 @@ export function startEditText(nodeId: string, opts: StartEditOpts = {}): void {
         applyFormat("underline");
         return;
       }
-    }
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      el.blur();
+      if (e.key === "Enter") {
+        e.preventDefault();
+        finishEditIfAny();
+        return;
+      }
     }
     if (e.key === "Escape") {
       e.preventDefault();
-      el.blur();
+      finishEditIfAny();
     }
   };
 
-  const finish = () => {
-    // Wait a tick in case focus moved to #font-family or #font-size dropdown
-    const active = document.activeElement;
-    if (active && (active.id === "font-family" || active.id === "font-size")) {
+  const finish = (e: FocusEvent) => {
+    const related = e.relatedTarget as HTMLElement | null;
+    if (
+      isToolbarInteracting() ||
+      related?.closest?.("#canvas-toolbar, .popover")
+    ) {
       return;
     }
     el.contentEditable = "false";
@@ -1076,7 +1110,7 @@ export function setTool(tool: CanvasTool): void {
 
   const hints: Record<CanvasTool, string> = {
     select:
-      "Clique no texto para editar no cursor · Print Screen + Ctrl+V cola imagem · Botão direito no vazio cria nó ligado · 📄 abre página Markdown",
+      "Clique no texto para editar · Enter novo parágrafo · Esc / Ctrl+Enter finaliza · Print Screen + Ctrl+V cola imagem · Botão direito no vazio cria nó ligado",
     node: "Clique no canvas para criar um novo nó",
     connect: "Clique em um nó e depois em outro para ligá-los",
     disconnect: "Clique em dois nós ligados, ou numa linha, para desligar",
@@ -1097,6 +1131,14 @@ export function triggerAutoOrganize(): void {
 function bindCanvasEvents(): void {
   const wrap = canvasWrap();
 
+  window.addEventListener("pointerup", () => {
+    if (pointerStartedInText) {
+      window.setTimeout(() => {
+        pointerStartedInText = false;
+      }, 40);
+    }
+  });
+
   wrap.addEventListener("dblclick", (e) => {
     if ((e.target as HTMLElement).closest(".node")) return;
     const p = screenToWorld(e.clientX, e.clientY);
@@ -1105,6 +1147,10 @@ function bindCanvasEvents(): void {
   });
 
   wrap.addEventListener("click", (e) => {
+    if (pointerStartedInText) {
+      pointerStartedInText = false;
+      return;
+    }
     const target = e.target as HTMLElement;
     if (target.closest(".node, path, .popover")) return;
     closePopovers();
