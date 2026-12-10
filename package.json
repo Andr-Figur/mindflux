@@ -1,7 +1,7 @@
 {
   "name": "mindflux",
   "version": "2.0.0",
-  "description": "MindFlux 2.0 — Mapas mentais locais baseados em arquivos, páginas Markdown e camada de execução com Tauri 2 + Rust",
+  "description": "MindFlux 2.0: mapas mentais locais baseados em arquivos, páginas Markdown e camada de execução com Tauri 2 e Rust",
   "private": true,
   "type": "module",
   "scripts": {

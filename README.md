@@ -1,49 +1,95 @@
 # MindFlux 2.0
 
-**Espaço pessoal local-first de mapas mentais, páginas Markdown por nó e camada de execução — construído em Rust + Tauri 2.**
+**Espaço pessoal local-first de mapas mentais, páginas Markdown por nó e camada de execução, construído em Rust com Tauri 2.**
 
-O MindFlux 2.0 tira seus mapas mentais do `localStorage` do navegador e os transforma em **arquivos reais em disco** (JSON + Markdown + PNG), sincronizáveis via Google Drive / Syncthing / Git e prontos para leitura e colaboração com agentes de IA.
+O MindFlux 2.0 armazena cada mapa como **arquivos reais em disco** (`mapa.json`, `mapa.md`, `paginas/*.md` e `imagens/*.png`), em vez de prender seus dados no navegador. Assim, tudo sincroniza nativamente pelo Google Drive (ou Syncthing/Git), funciona offline e pode ser lido por humanos e por agentes de IA.
 
----
-
-## Principais Recursos
-
-### 🗺 Canvas & Editor de Texto
-- **Janela desktop nativa independente** (`Tauri 2` + `WebView2`, sem ocupar aba de navegador, sem servidor local e sem login artificial).
-- **Tema escuro e tema claro** alternáveis com um clique.
-- **Caixinhas estilo Google Keep (proporção máxima 3:4)** com `…` automático e rolagem interna ao focar.
-- **Formatação rica por trecho selecionado** (ou na caixa inteira):
-  - Fontes livres Linux/Web (DM Sans, Inter, Noto Sans/Serif, Ubuntu, Carlito, Caladea, Merriweather, JetBrains Mono, Liberation…) + fontes de sistema.
-  - Tamanho da fonte (`8`–`72` + botões `A−` / `A+`), **negrito**, *itálico*, <u>sublinhado</u>, cor do texto e marca-texto.
-  - **Alinhamento:** esquerda, centralizado, direita e **justificado**.
-- **Corretor ortográfico** com alternância rápida entre **PT-BR**, **EN** e **ES**.
-- **Print Screen + `Ctrl+V`** salva imagens diretamente como arquivos reais em `imagens/<id>.png` (sem base64 no JSON).
-- **Botão direito no vazio** cria uma caixa já conectada à mais próxima; **Organizar** monta o layout em árvore L→R sem sobreposição.
-
-### 📄 Páginas Markdown, Status, Etiquetas e Links entre Mapas
-- Cada caixa possui **status** (`ideia`, `duvida`, `decidido`, `fazendo`, `feito`, `fora`), **etiquetas (`tags`)**, **links clicáveis entre mapas** (`<slug>/<id>`) e uma **página interna em Markdown** (`paginas/<id>.md`) com frontmatter YAML sincronizado automaticamente ao `mapa.json`.
-- Editor Markdown integrado com modos **Editar / Dividido / Prévia**.
-
-### 🔍 Índice Global, Busca, Inbox e Propostas de IA
-- **`mapa.md` gerado automaticamente a cada salvamento** com árvore de fluxo, status, tags, relações, links entre mapas, diagrama Mermaid e resumo das páginas.
-- **`indice.json`** atualizado a cada gravação com inventário e contagem de status de todos os mapas.
-- **Busca global (`Ctrl+K`)** em títulos, caixas, etiquetas e conteúdo completo das páginas `.md`.
-- **Inbox rápido (`Ctrl+Shift+I`)** gravando em `inbox.md` e enviando ideias com 1 clique para o mapa ativo.
-- **Revisão de propostas (`propostas/`)**: mapas gerados por um agente externo aparecem para você **Aceitar como novo mapa**, **Juntar a um mapa existente** ou **Descartar**.
-
-### 🎯 Da Ideia à Vida (Camada de Execução)
-- Campos de execução nas próprias caixas: `kind` (`ideia`, `objetivo`, `projeto`, `tarefa`), `area`, `due`, `start`, `next` (★ próximo passo), `priority` (P1–P3), `progress` calculado automaticamente pelas tarefas ligadas e `doneAt`.
-- **Mapa especial `mapas/vida/`** para objetivos anuais por área da vida ligados aos mapas de projeto.
-- **4 telas de execução lendo os mesmos arquivos:**
-  1. **Objetivos** (progresso automático + destaque para objetivos sem próximo passo)
-  2. **Kanban Global** (arrastar e soltar entre colunas com filtro por área, mapa, tipo e tag)
-  3. **Hoje & Semana** (atrasadas no topo, hoje, próximos passos, próximos 7 dias + **export `.ics`** para Google Calendar)
-  4. **Revisão Semanal** (roteiro em 4 passos gerando `revisoes/AAAA-MM-DD.md`)
-- **`execucao.json`** gerado na raiz da pasta para leitura automática por assistentes/lembretes.
+**[Baixar instaladores (GitHub Releases)](https://github.com/Andr-Figur/mindflux/releases)**
 
 ---
 
-## Estrutura de Arquivos Gerada na Pasta de Dados
+## Capturas de tela
+
+### Canvas escuro + Página Markdown em modo dividido
+![MindFlux 2.0 - Tema escuro e página Markdown](docs/screenshots/canvas-dark.png)
+
+### Tema claro
+![MindFlux 2.0 - Tema claro](docs/screenshots/canvas-light.png)
+
+### Kanban Global (conectado aos mesmos arquivos dos mapas)
+![MindFlux 2.0 - Kanban Global](docs/screenshots/kanban-dark.png)
+
+---
+
+## Plataformas suportadas
+
+Os instaladores são compilados automaticamente via GitHub Actions a cada tag `v*` e publicados na [página de Releases](https://github.com/Andr-Figur/mindflux/releases):
+
+| Sistema operacional | Formatos disponíveis | Observação |
+|---|---|---|
+| **Windows** (10/11) | `.exe` (NSIS) e `.msi` | Usa WebView2 nativo; sugere `G:\Meu Drive\MindFlux` quando o Google Drive para computador está montado |
+| **macOS** (11+, Intel e Apple Silicon) | `.dmg` (Universal) | Detecta `~/Library/CloudStorage/GoogleDrive-*/Meu Drive/MindFlux` ou escolha manual |
+| **Linux** | `.AppImage` e `.deb` | Escolha manual da pasta de dados |
+
+---
+
+## Integração com o Blue (Grok Bot)
+
+O **Blue** é um agente de IA do **Grok Bot** que atua como orquestrador e parceiro de planejamento. Como ele tem acesso ao Google Drive, a colaboração acontece direto pelos arquivos da pasta sincronizada, sem servidor intermediário:
+
+1. **Leitura direta:** a cada salvamento, o MindFlux regenera `mapa.md`, `indice.json` e `execucao.json`. O Blue lê esses arquivos pelo Google Drive para acompanhar projetos, objetivos, tarefas atrasadas e próximos passos.
+2. **Propostas seguras (`propostas/`):** quando você pede ao Blue para desenhar uma arquitetura ou fluxo, ele grava o mapa em `propostas/<slug>/`. O MindFlux detecta a proposta automaticamente e permite **Aceitar como novo mapa**, **Juntar a um mapa existente** ou **Descartar**. Nada entra nos seus mapas sem sua confirmação.
+3. **Proteção contra conflitos externos:** antes de salvar um `mapa.json`, o aplicativo verifica a data de modificação no disco. Se outro agente alterou o arquivo via Google Drive, o MindFlux não sobrescreve: ele avisa e oferece **Mesclar**, **Recarregar do disco** ou **Sobrescrever**.
+
+---
+
+## Stack e arquitetura
+
+| Camada | Tecnologia | Papel |
+|---|---|---|
+| **Core desktop e I/O** | Rust (`rust-version = 1.92`) + Tauri 2 | Persistência segura (`ReplaceFileW` / `.bak` + retry para DriveFS), parser v3/v4, gerador de Markdown/Mermaid/ICS e busca global |
+| **Abstração de storage** | Trait `StorageBackend` (`src-tauri/src/storage.rs`) | Isola todo acesso a arquivos atrás de uma interface única, pronta para receber uma implementação via API do Google Drive em futuros apps Android/iOS |
+| **Interface** | TypeScript + Vite | Canvas fluido, editor de texto rico por seleção/parágrafo, tema escuro e claro, Kanban, Objetivos, Hoje & Semana e Revisão Semanal |
+| **Markdown seguro** | `marked` + `DOMPurify` | Prévia de páginas `.md` com sanitização HTML e CSP restritiva no WebView |
+| **CI / Releases** | GitHub Actions (`tauri-apps/tauri-action`) | Build automático para Windows, macOS Universal e Linux em toda tag `v*` |
+
+```mermaid
+flowchart LR
+  UI["Frontend TypeScript + Vite<br/>(Canvas, Rich Text, Markdown, Kanban, Objetivos)"]
+  IPC["Tauri 2 IPC (invoke)"]
+  SVC["WorkspaceService (Rust)"]
+  TRAIT["trait StorageBackend"]
+  FS["LocalFsStorage (Desktop / Google Drive)"]
+  FUTURE["GoogleDriveApiStorage (futuro mobile)"]
+
+  UI <--> IPC <--> SVC <--> TRAIT
+  TRAIT --> FS
+  TRAIT -.-> FUTURE
+```
+
+---
+
+## Principais recursos
+
+- **Canvas e edição de texto avançada:**
+  - Caixinhas no estilo Google Keep (proporção máxima 3:4 com `…` e rolagem interna ao focar).
+  - Formatação **apenas no trecho selecionado** (ou na caixa inteira): fontes livres Linux/Web + sistema, tamanho (`8` a `72` e botões `A-` / `A+`), negrito, itálico, sublinhado, cor da letra e marca-texto.
+  - **Alinhamento independente por parágrafo** dentro da mesma caixa (esquerda, centralizado, direita e justificado), com `Enter` criando novo parágrafo.
+  - Corretor ortográfico com alternância rápida entre **PT-BR**, **EN** e **ES**.
+  - Tema escuro e tema claro.
+  - `Print Screen` + `Ctrl+V` salva imagens como arquivos reais em `imagens/<id>.png`.
+  - Botão direito no vazio cria nó já ligado ao mais próximo; **Organizar** monta árvore da esquerda para a direita sem sobreposição.
+- **Páginas Markdown e semântica:**
+  - Status (`ideia`, `duvida`, `decidido`, `fazendo`, `feito`, `fora`), etiquetas (`tags`), links clicáveis entre mapas (`<slug>/<id>`) e página `paginas/<id>.md` com frontmatter YAML sincronizado ao `mapa.json`.
+- **Índice global, busca e inbox:**
+  - `indice.json` automático, busca global (`Ctrl+K`) em mapas e páginas `.md`, e captura rápida em `inbox.md` (`Ctrl+Shift+I`).
+- **Camada de execução ("Da ideia à vida"):**
+  - Campos `kind` (`ideia`, `objetivo`, `projeto`, `tarefa`), `area`, `due`, `start`, `next`, `priority`, `progress` (gravado no `mapa.json` e no `execucao.json`) e `doneAt`.
+  - Mapa especial `mapas/vida/` + telas de **Objetivos**, **Kanban Global**, **Hoje & Semana** (com export `.ics` em UTC) e **Revisão Semanal** (`revisoes/AAAA-MM-DD.md`).
+
+---
+
+## Estrutura da pasta de dados
 
 ```text
 MindFlux/
@@ -51,67 +97,48 @@ MindFlux/
 ├── indice.json               # Índice global de mapas, tags e contagem de status
 ├── execucao.json             # Resumo diário/semanal (atrasadas, hoje, objetivos)
 ├── mapas/
-│   ├── vida/                 # Mapa especial de objetivos por área da vida
+│   ├── vida/                 # Objetivos por área da vida ligados aos projetos
 │   └── <slug-do-mapa>/
-│       ├── mapa.json         # Schema v4 (compatível com importação v3)
-│       ├── mapa.md           # Gerado automaticamente a cada salvamento
+│       ├── mapa.json         # Schema v4 (importa JSON v3 extraindo base64)
+│       ├── mapa.md           # Gerado a cada salvamento para leitura humana e do Blue
 │       ├── paginas/
 │       │   └── <id>.md       # Página Markdown da caixa com frontmatter YAML
 │       └── imagens/
-│           └── <id>.png      # Imagens reais em disco (sem base64)
-├── propostas/                # Propostas externas aguardando sua revisão
+│           └── <id>.png      # Imagens reais em disco
+├── propostas/                # Propostas geradas pelo Blue aguardando revisão
 └── revisoes/
     └── AAAA-MM-DD.md         # Resumos das revisões semanais
 ```
 
 ---
 
-## Arquitetura
-
-```mermaid
-flowchart LR
-  UI["Frontend TypeScript + Vite<br/>(Canvas, Rich Text, Markdown, Kanban, Objetivos)"]
-  IPC["Tauri 2 IPC (invoke)"]
-  CORE["Core em Rust (src-tauri)"]
-  FS["Pasta de Dados Local / Google Drive<br/>(escrita atômica com retry para DriveFS)"]
-
-  UI <--> IPC <--> CORE <--> FS
-```
-
-- **Backend (`src-tauri/src/`):** 100% Rust (`workspace.rs`, `markdown.rs`, `fs_utils.rs`, `models.rs`, `commands.rs`), com escrita atômica + retry pensado para o Google Drive para computador (`DriveFS`), migração automática de JSON v3 (extraindo imagens base64 para PNG/JPG) e testes unitários em Rust.
-- **Frontend (`src/`):** TypeScript modular + Vite, leve (~52 kB gzip), sem frameworks pesados, preservando fluidez de canvas e edição de texto nativa no WebView2.
-
----
-
-## Como Rodar e Compilar
+## Como rodar localmente
 
 ### Pré-requisitos
-- [Rust](https://www.rust-lang.org/tools/install) (toolchain stable)
-- [Node.js](https://nodejs.org/) 20+
-- Windows 10/11 (WebView2 já incluso)
+- [Rust](https://www.rust-lang.org/tools/install) `1.92+`
+- [Node.js](https://nodejs.org/) `20+`
+- Dependências do WebView do sistema (no Windows 10/11 o WebView2 já vem instalado; no Linux instale `libwebkit2gtk-4.1-dev`, `libappindicator3-dev`, `librsvg2-dev` e `patchelf`)
 
-### Desenvolvimento
+### Desenvolvimento e testes
 ```bash
 npm install
 npm run tauri:dev
 ```
 
-### Testes do Core em Rust
 ```bash
-cd src-tauri
-cargo test
-```
+# Testes do core em Rust
+cd src-tauri && cargo test
 
-### Gerar Binário Executável (`.exe`)
-```bash
+# Verificação de tipos e build do frontend
 npm run build
-npx tauri build --no-bundle
+
+# Build dos instaladores da plataforma atual
+npm run tauri:build
 ```
-O executável portátil será gerado em `src-tauri/target/release/mindflux.exe`.
 
 ---
 
-## Atalhos Principais
+## Atalhos principais
 
 | Atalho | Ação |
 |---|---|
@@ -121,6 +148,7 @@ O executável portátil será gerado em `src-tauri/target/release/mindflux.exe`.
 | `Ctrl+E` | Abrir página Markdown e propriedades da caixa selecionada |
 | `Ctrl+N` / `Ctrl+L` / `Ctrl+D` | Ferramentas Novo Nó / Ligar / Desligar |
 | `Ctrl+B` / `Ctrl+I` / `Ctrl+U` | Negrito / Itálico / Sublinhado |
+| `Enter` / `Esc` ou `Ctrl+Enter` | Novo parágrafo dentro da caixa / finalizar edição |
 | `Print Screen` + `Ctrl+V` | Colar imagem na caixa selecionada (salva em `imagens/`) |
 | Botão direito no vazio | Criar caixa já ligada à mais próxima |
 | `Espaço` + arrastar | Mover o canvas (pan) |
@@ -130,4 +158,4 @@ O executável portátil será gerado em `src-tauri/target/release/mindflux.exe`.
 
 ## Licença
 
-MIT — veja [LICENSE](LICENSE).
+MIT (veja [LICENSE](LICENSE)).
