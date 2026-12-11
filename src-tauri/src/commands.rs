@@ -3,6 +3,7 @@ use crate::models::*;
 use crate::workspace::{self, WorkspaceService};
 use crate::{sync_asset_protocol_scope, ApprovedExportPaths};
 use std::path::PathBuf;
+#[cfg(desktop)]
 use tauri_plugin_dialog::DialogExt;
 
 #[tauri::command]
@@ -169,6 +170,7 @@ pub fn export_ics() -> Result<String, String> {
     WorkspaceService::new(&storage).export_ics()
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn pick_export_path(
     app: tauri::AppHandle,
@@ -214,6 +216,39 @@ pub async fn pick_export_path(
         guard.insert(path_buf.clone());
     }
 
+    Ok(Some(path_buf.to_string_lossy().to_string()))
+}
+
+#[cfg(mobile)]
+#[tauri::command]
+pub async fn pick_export_path(
+    approved: tauri::State<'_, ApprovedExportPaths>,
+    default_name: String,
+    _ext_name: String,
+    extensions: Vec<String>,
+) -> Result<Option<String>, String> {
+    let allowed: Vec<String> = extensions
+        .into_iter()
+        .map(|e| e.trim().trim_start_matches('.').to_ascii_lowercase())
+        .filter(|e| matches!(e.as_str(), "json" | "md" | "ics"))
+        .collect();
+    if allowed.is_empty() {
+        return Err("Nenhuma extensão de exportação permitida (.json, .md, .ics).".into());
+    }
+    let cfg = workspace::load_config();
+    let ws_dir = cfg
+        .workspace_dir
+        .ok_or_else(|| "Nenhuma pasta do MindFlux configurada.".to_string())?;
+    let safe_name = crate::fs_utils::safe_segment(&default_name)
+        .unwrap_or_else(|_| format!("mindflux-export.{}", allowed[0]));
+    let mut path_buf = PathBuf::from(ws_dir).join("exports").join(safe_name);
+    if validate_export_extension(&path_buf).is_err() {
+        path_buf.set_extension(&allowed[0]);
+    }
+    validate_export_extension(&path_buf)?;
+    if let Ok(mut guard) = approved.0.lock() {
+        guard.insert(path_buf.clone());
+    }
     Ok(Some(path_buf.to_string_lossy().to_string()))
 }
 

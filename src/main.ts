@@ -51,6 +51,8 @@ import { renderWeeklyReviewView } from "./views/weeklyReviewView";
 
 let saveDebounceTimer: number | undefined;
 let configDebounceTimer: number | undefined;
+let currentPlatform = "desktop";
+let lastWorkspaceStatus: WorkspaceStatus | null = null;
 
 // ---------- Theme ----------
 
@@ -164,6 +166,9 @@ function switchView(view: AppView): void {
   document.querySelectorAll<HTMLButtonElement>(".nav-pill").forEach((b) => {
     b.classList.toggle("active", b.dataset.view === view);
   });
+  document.querySelectorAll<HTMLButtonElement>("[data-mob-view]").forEach((b) => {
+    b.classList.toggle("active", b.dataset.mobView === view);
+  });
 
   const isCanvas = view === "canvas";
   $("#map-bar")?.classList.toggle("hidden", !isCanvas);
@@ -222,13 +227,22 @@ const execCallbacks: ExecutionViewCallbacks = {
 // ---------- Workspace Boot & Folder Picker ----------
 
 function showWorkspaceOverlay(status: WorkspaceStatus): void {
+  lastWorkspaceStatus = status;
+  currentPlatform = status.platform || currentPlatform;
   const overlay = $("#workspace-overlay");
   const errEl = $("#workspace-error");
   const suggestedBtn = $<HTMLButtonElement>("#btn-use-suggested");
+  const fallbackBtn = $<HTMLButtonElement>("#btn-use-fallback");
+  const pickBtn = $<HTMLButtonElement>("#btn-pick-folder");
+  const androidForm = $<HTMLFormElement>("#android-path-form");
+  const androidInput = $<HTMLInputElement>("#android-path-input");
+  const hintEl = $("#setup-hint");
   const retryBtn = $<HTMLButtonElement>("#btn-retry-workspace");
   if (!overlay) return;
 
+  const isAndroid = status.platform === "android";
   overlay.classList.remove("hidden");
+
   if (errEl) {
     if (status.error) {
       errEl.textContent = status.error;
@@ -239,12 +253,34 @@ function showWorkspaceOverlay(status: WorkspaceStatus): void {
   }
   if (suggestedBtn) {
     if (status.suggestedDrivePath) {
-      suggestedBtn.textContent = `🚀 Usar ${status.suggestedDrivePath}`;
+      suggestedBtn.textContent = isAndroid
+        ? `☁️ Pasta sincronizada (DriveSync): Documents/MindFlux`
+        : `🚀 Usar ${status.suggestedDrivePath}`;
       suggestedBtn.dataset.path = status.suggestedDrivePath;
       suggestedBtn.classList.remove("hidden");
     } else {
       suggestedBtn.classList.add("hidden");
     }
+  }
+  if (fallbackBtn) {
+    if (isAndroid && status.fallbackLocalPath) {
+      fallbackBtn.textContent = "📱 Usar pasta interna do app (sem permissão extra)";
+      fallbackBtn.dataset.path = status.fallbackLocalPath;
+      fallbackBtn.classList.remove("hidden");
+    } else {
+      fallbackBtn.classList.add("hidden");
+    }
+  }
+  if (pickBtn) {
+    pickBtn.classList.toggle("hidden", isAndroid);
+  }
+  if (androidForm && androidInput) {
+    androidForm.classList.toggle("hidden", !isAndroid);
+    androidInput.value = status.path || status.suggestedDrivePath || "/storage/emulated/0/Documents/MindFlux";
+  }
+  if (hintEl && isAndroid) {
+    hintEl.innerHTML =
+      "Para sincronizar com o <code>G:\\Meu Drive\\MindFlux</code> do PC, use o <strong>DriveSync</strong> ou <strong>FolderSync</strong> espelhando <code>Meu Drive/MindFlux</code> com <code>Documents/MindFlux</code> no celular (e libere <em>Acesso a todos os arquivos</em> nas configurações do app).";
   }
   if (retryBtn) {
     retryBtn.classList.toggle("hidden", !status.configured);
@@ -429,12 +465,23 @@ async function boot(): Promise<void> {
     },
   });
 
-  // View navigation pills
+  // View navigation pills (desktop + mobile bottom nav)
   document.querySelectorAll<HTMLButtonElement>(".nav-pill").forEach((btn) => {
     btn.addEventListener("click", () => {
       const v = btn.dataset.view as AppView;
       if (v) switchView(v);
     });
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-mob-view]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      closeInboxDrawer();
+      closeNodeDrawer();
+      const v = btn.dataset.mobView as AppView;
+      if (v) switchView(v);
+    });
+  });
+  document.querySelector<HTMLButtonElement>('[data-mob-action="inbox"]')?.addEventListener("click", () => {
+    void openInboxDrawer();
   });
 
   // Theme toggle
@@ -446,6 +493,15 @@ async function boot(): Promise<void> {
   $("#btn-use-suggested")?.addEventListener("click", (e) => {
     const p = (e.currentTarget as HTMLButtonElement).dataset.path;
     if (p) void selectWorkspaceFolder(p);
+  });
+  $("#btn-use-fallback")?.addEventListener("click", (e) => {
+    const p = (e.currentTarget as HTMLButtonElement).dataset.path;
+    if (p) void selectWorkspaceFolder(p);
+  });
+  $("#android-path-form")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const val = $<HTMLInputElement>("#android-path-input")?.value.trim();
+    if (val) void selectWorkspaceFolder(val);
   });
   $("#btn-pick-folder")?.addEventListener("click", async () => {
     const picked = await api.pickFolder(state.workspacePath);
@@ -462,6 +518,11 @@ async function boot(): Promise<void> {
     }
   });
   $("#btn-workspace-folder")?.addEventListener("click", async () => {
+    if (currentPlatform === "android") {
+      const st = await api.getWorkspaceStatus();
+      showWorkspaceOverlay(st);
+      return;
+    }
     const picked = await api.pickFolder(state.workspacePath);
     if (picked) await selectWorkspaceFolder(picked);
   });
@@ -624,6 +685,8 @@ async function boot(): Promise<void> {
     setSpellLang(state.config.spellLang || "pt-BR", true);
 
     const status = await api.getWorkspaceStatus();
+    currentPlatform = status.platform || "desktop";
+    lastWorkspaceStatus = status;
     if (status.accessible && status.path) {
       state.workspacePath = status.path;
       hideWorkspaceOverlay();

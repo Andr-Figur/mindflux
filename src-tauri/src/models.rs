@@ -307,6 +307,8 @@ pub struct WorkspaceStatus {
     pub accessible: bool,
     pub path: Option<String>,
     pub suggested_drive_path: Option<String>,
+    pub fallback_local_path: Option<String>,
+    pub platform: String,
     pub error: Option<String>,
 }
 

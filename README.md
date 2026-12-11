@@ -28,8 +28,9 @@ Os instaladores são compilados automaticamente via GitHub Actions a cada tag `v
 | Sistema operacional | Formatos disponíveis | Observação |
 |---|---|---|
 | **Windows** (10/11) | `.exe` (NSIS) e `.msi` | Usa WebView2 nativo; sugere `G:\Meu Drive\MindFlux` quando o Google Drive para computador está montado |
-| **macOS** (11+, Intel e Apple Silicon) | `.dmg` (Universal) | Detecta `~/Library/CloudStorage/GoogleDrive-*/Meu Drive/MindFlux` ou escolha manual |
+| **macOS** (11+, Intel e Apple Silicon) | `.dmg` (Universal) | Detecta `~/Library/CloudStorage/GoogleDrive-*/Meu Drive/MindFlux` ou escolha manual; na 1a abertura use clique direito > Abrir (ou `xattr -cr /Applications/MindFlux.app`) |
 | **Linux** | `.AppImage` e `.deb` | Escolha manual da pasta de dados |
+| **Android** (ARM64) | `.apk` | Modo mobile responsivo com gestos de toque; sincroniza com `Meu Drive/MindFlux` via DriveSync/FolderSync apontado para `Documents/MindFlux` |
 
 ---
 

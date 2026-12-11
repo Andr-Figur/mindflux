@@ -11,16 +11,66 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use uuid::Uuid;
+
+static APP_CONFIG_DIR: OnceLock<PathBuf> = OnceLock::new();
+static APP_DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+pub fn set_app_dirs(config_dir: Option<PathBuf>, data_dir: Option<PathBuf>) {
+    if let Some(c) = config_dir {
+        let _ = APP_CONFIG_DIR.set(c);
+    }
+    if let Some(d) = data_dir {
+        let _ = APP_DATA_DIR.set(d);
+    }
+}
+
+pub fn current_platform() -> &'static str {
+    #[cfg(target_os = "android")]
+    {
+        "android"
+    }
+    #[cfg(target_os = "ios")]
+    {
+        "ios"
+    }
+    #[cfg(target_os = "windows")]
+    {
+        "windows"
+    }
+    #[cfg(target_os = "macos")]
+    {
+        "macos"
+    }
+    #[cfg(not(any(
+        target_os = "android",
+        target_os = "ios",
+        target_os = "windows",
+        target_os = "macos"
+    )))]
+    {
+        "linux"
+    }
+}
 
 // ---------- Config & OS-specific default workspace suggestion ----------
 
 pub fn config_path() -> PathBuf {
+    if let Some(dir) = APP_CONFIG_DIR.get() {
+        return dir.join("config.json");
+    }
     if let Some(proj) = ProjectDirs::from("com", "andrefigur", "MindFlux") {
         proj.config_dir().join("config.json")
     } else {
         PathBuf::from("mindflux-config.json")
     }
+}
+
+pub fn fallback_local_workspace_path() -> Option<String> {
+    APP_DATA_DIR
+        .get()
+        .map(|d| d.join("MindFlux").to_string_lossy().to_string())
 }
 
 #[cfg(target_os = "windows")]
@@ -60,7 +110,13 @@ pub fn detect_suggested_drive_path() -> Option<String> {
     None
 }
 
-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+#[cfg(target_os = "android")]
+pub fn detect_suggested_drive_path() -> Option<String> {
+    // Standard folder on Android internal storage for DriveSync / FolderSync bidirectional sync
+    Some("/storage/emulated/0/Documents/MindFlux".into())
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "android")))]
 pub fn detect_suggested_drive_path() -> Option<String> {
     // On Linux and other platforms, let the user choose the data directory manually.
     None
@@ -94,12 +150,16 @@ pub fn save_config(cfg: &AppConfig) -> Result<(), String> {
 
 pub fn check_workspace_status(cfg: &AppConfig) -> WorkspaceStatus {
     let suggested = detect_suggested_drive_path();
+    let fallback_local = fallback_local_workspace_path();
+    let platform = current_platform().to_string();
     let Some(dir) = &cfg.workspace_dir else {
         return WorkspaceStatus {
             configured: false,
             accessible: false,
             path: None,
             suggested_drive_path: suggested,
+            fallback_local_path: fallback_local,
+            platform,
             error: None,
         };
     };
@@ -115,19 +175,31 @@ pub fn check_workspace_status(cfg: &AppConfig) -> WorkspaceStatus {
                     accessible: true,
                     path: Some(dir.clone()),
                     suggested_drive_path: suggested,
+                    fallback_local_path: fallback_local,
+                    platform,
                     error: None,
                 };
             }
         }
+        let hint = if platform == "android" {
+            format!(
+                "Não foi possível acessar '{}'. No Android, libere 'Acesso a todos os arquivos' nas configurações do app MindFlux (para usar com DriveSync/FolderSync) ou escolha a pasta interna do app.",
+                dir
+            )
+        } else {
+            format!(
+                "A pasta '{}' não está acessível no momento (o Google Drive já terminou de montar?).",
+                dir
+            )
+        };
         return WorkspaceStatus {
             configured: true,
             accessible: false,
             path: Some(dir.clone()),
             suggested_drive_path: suggested,
-            error: Some(format!(
-                "A pasta '{}' não está acessível no momento (o Google Drive já terminou de montar?).",
-                dir
-            )),
+            fallback_local_path: fallback_local,
+            platform,
+            error: Some(hint),
         };
     }
 
@@ -138,6 +210,8 @@ pub fn check_workspace_status(cfg: &AppConfig) -> WorkspaceStatus {
             accessible: true,
             path: Some(dir.clone()),
             suggested_drive_path: suggested,
+            fallback_local_path: fallback_local,
+            platform,
             error: None,
         },
         Err(e) => WorkspaceStatus {
@@ -145,6 +219,8 @@ pub fn check_workspace_status(cfg: &AppConfig) -> WorkspaceStatus {
             accessible: false,
             path: Some(dir.clone()),
             suggested_drive_path: suggested,
+            fallback_local_path: fallback_local,
+            platform,
             error: Some(e),
         },
     }

@@ -63,7 +63,101 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "MindFlux ${{ github.ref_name }}"
-          releaseBody: "Instaladores multiplataforma do MindFlux (Windows NSIS/MSI, macOS Universal DMG, Linux AppImage/deb)."
+          releaseBody: "Instaladores multiplataforma do MindFlux (Windows NSIS/MSI, macOS Universal DMG, Linux AppImage/deb e Android APK)."
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
+
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust stable with Android arm64 target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Cache Rust build artifacts
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Configure Android SDK / NDK environment
+        run: |
+          NDK_PATH="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
+          if [ -z "$NDK_PATH" ]; then
+            NDK_PATH="$(ls -d "${ANDROID_HOME}/ndk/"* | sort -V | tail -n 1)"
+          fi
+          echo "NDK_HOME=$NDK_PATH" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$NDK_PATH" >> "$GITHUB_ENV"
+          echo "Resolved NDK_HOME=$NDK_PATH"
+
+      - name: Initialize Tauri Android project and add storage permissions
+        run: |
+          npx tauri android init --ci
+          python3 - <<'PY'
+          from pathlib import Path
+          manifest = Path("src-tauri/gen/android/app/src/main/AndroidManifest.xml")
+          txt = manifest.read_text(encoding="utf-8")
+          perms = """    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+              <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+              <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+          """
+          if "MANAGE_EXTERNAL_STORAGE" not in txt:
+              txt = txt.replace("<application", perms + "\n    <application", 1)
+          if "requestLegacyExternalStorage" not in txt:
+              txt = txt.replace("<application", '<application android:requestLegacyExternalStorage="true"', 1)
+          manifest.write_text(txt, encoding="utf-8")
+          print("Updated AndroidManifest.xml successfully.")
+          PY
+
+      - name: Build Android arm64 APK
+        run: npx tauri android build --apk --target aarch64
+
+      - name: Sign APK for sideload installation
+        run: |
+          set -euo pipefail
+          APK_IN="$(find src-tauri/gen/android/app/build/outputs/apk -name '*-unsigned.apk' -o -name '*.apk' | head -n 1)"
+          echo "Found APK: $APK_IN"
+          BUILD_TOOLS="$(ls -d "${ANDROID_HOME}/build-tools/"* | sort -V | tail -n 1)"
+          KEYSTORE="/tmp/mindflux-release.keystore"
+          keytool -genkeypair -v -keystore "$KEYSTORE" -storepass mindflux -keypass mindflux \
+            -alias mindflux -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=MindFlux, OU=OpenSource, O=MindFlux, L=Brazil, S=BR, C=BR"
+          TAG_LABEL="${GITHUB_REF_NAME:-dev}"
+          mkdir -p android-dist
+          "$BUILD_TOOLS/zipalign" -f -p 4 "$APK_IN" /tmp/mindflux-aligned.apk
+          "$BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-pass pass:mindflux --key-pass pass:mindflux \
+            --out "android-dist/MindFlux_${TAG_LABEL}_android_arm64.apk" /tmp/mindflux-aligned.apk
+          ls -lh android-dist/
+
+      - name: Upload Android APK workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MindFlux-android-arm64-apk
+          path: android-dist/*.apk
+
+      - name: Attach Android APK to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: android-dist/*.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

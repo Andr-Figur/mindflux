@@ -2,7 +2,7 @@
 <html lang="pt-BR" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>MindFlux 2.0</title>
   <link rel="icon" href="/favicon.ico" sizes="any" />
   <link rel="icon" type="image/png" href="/icon.png" />
@@ -22,10 +22,15 @@
       <div id="workspace-error" class="alert-box hidden"></div>
       <div class="setup-actions">
         <button type="button" id="btn-use-suggested" class="btn btn-primary btn-block hidden"></button>
+        <button type="button" id="btn-use-fallback" class="btn btn-secondary btn-block hidden"></button>
         <button type="button" id="btn-pick-folder" class="btn btn-secondary btn-block">📁 Escolher pasta…</button>
+        <form id="android-path-form" class="android-path-form hidden">
+          <input type="text" id="android-path-input" placeholder="/storage/emulated/0/Documents/MindFlux" spellcheck="false" />
+          <button type="submit" class="btn btn-secondary btn-sm">Usar</button>
+        </form>
         <button type="button" id="btn-retry-workspace" class="btn btn-ghost btn-block hidden">↻ Tentar novamente</button>
       </div>
-      <p class="setup-hint">
+      <p id="setup-hint" class="setup-hint">
         Dica: escolha sua pasta sincronizada do Google Drive (ou qualquer pasta local) para sincronização automática e leitura direta pelo Blue.
       </p>
     </div>
@@ -49,16 +54,18 @@
       </div>
       <div class="topbar-right">
         <button type="button" id="btn-proposals" class="btn btn-ghost proposals-btn hidden" title="Propostas do Blue em propostas/">
-          ✨ Propostas <span id="proposals-count" class="badge-pill">0</span>
+          ✨ <span class="btn-label">Propostas</span> <span id="proposals-count" class="badge-pill">0</span>
         </button>
         <button type="button" id="btn-inbox" class="btn btn-ghost" title="Inbox rápido (Ctrl+Shift+I)">
-          📥 Inbox <span id="inbox-count" class="badge-muted hidden">0</span>
+          📥 <span class="btn-label">Inbox</span> <span id="inbox-count" class="badge-muted hidden">0</span>
         </button>
         <button type="button" id="btn-search" class="btn btn-ghost" title="Busca global em mapas e páginas (Ctrl+K)">
-          🔍 Buscar
+          🔍 <span class="btn-label">Buscar</span>
         </button>
         <button type="button" id="btn-theme" class="btn btn-ghost btn-icon" title="Alternar tema claro / escuro">🌙</button>
-        <button type="button" id="btn-workspace-folder" class="btn btn-ghost" title="Pasta do MindFlux">📁 Pasta</button>
+        <button type="button" id="btn-workspace-folder" class="btn btn-ghost" title="Pasta do MindFlux">
+          📁 <span class="btn-label">Pasta</span>
+        </button>
       </div>
     </header>
 
@@ -366,6 +373,25 @@
         </div>
       </aside>
     </main>
+
+    <!-- Mobile Bottom Navigation Bar -->
+    <nav id="mobile-bottom-nav" class="mobile-bottom-nav" aria-label="Navegação mobile">
+      <button type="button" class="mob-nav-btn active" data-mob-view="canvas">
+        <span>🗺</span><small>Mapas</small>
+      </button>
+      <button type="button" class="mob-nav-btn" data-mob-view="today">
+        <span>☀️</span><small>Hoje</small>
+      </button>
+      <button type="button" class="mob-nav-btn" data-mob-view="kanban">
+        <span>📋</span><small>Kanban</small>
+      </button>
+      <button type="button" class="mob-nav-btn" data-mob-view="objectives">
+        <span>🎯</span><small>Metas</small>
+      </button>
+      <button type="button" class="mob-nav-btn" data-mob-action="inbox">
+        <span>📥</span><small>Inbox</small>
+      </button>
+    </nav>
   </div>
 
   <!-- Library Modal -->

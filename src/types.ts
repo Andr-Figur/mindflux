@@ -20,6 +20,8 @@ export interface WorkspaceStatus {
   accessible: boolean;
   path: string | null;
   suggestedDrivePath: string | null;
+  fallbackLocalPath: string | null;
+  platform: string;
   error: string | null;
 }
 

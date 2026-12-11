@@ -33,6 +33,9 @@ pub fn run() {
         .manage(ApprovedExportPaths(Mutex::new(HashSet::new())))
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            let config_dir = app.path().app_config_dir().ok();
+            let data_dir = app.path().app_data_dir().ok();
+            workspace::set_app_dirs(config_dir, data_dir);
             let cfg = workspace::load_config();
             sync_asset_protocol_scope(app.handle(), None, cfg.workspace_dir.as_deref());
             Ok(())

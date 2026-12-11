@@ -67,6 +67,14 @@ export function renderKanbanView(cb: ExecutionViewCallbacks): void {
             .slice(0, 3)
             .map((t) => `<span class="node-tag">#${escapeHtml(t)}</span>`)
             .join("");
+          const statusOptions = (
+            ["ideia", "duvida", "decidido", "fazendo", "feito", "fora"] as NodeStatus[]
+          )
+            .map(
+              (st) =>
+                `<option value="${st}" ${node.status === st ? "selected" : ""}>${STATUS_META[st].icon} ${STATUS_META[st].label}</option>`
+            )
+            .join("");
           return `
             <div class="kanban-card" draggable="true" data-map="${escapeHtml(mapId)}" data-node="${escapeHtml(node.id)}">
               <div class="kanban-card-top">
@@ -81,6 +89,9 @@ export function renderKanbanView(cb: ExecutionViewCallbacks): void {
                 ${node.next ? `<span class="node-pill next-pill">★</span>` : ""}
               </div>
               ${tags ? `<div class="node-tags">${tags}</div>` : ""}
+              <select class="kanban-mobile-move" data-mob-move-map="${escapeHtml(mapId)}" data-mob-move-node="${escapeHtml(node.id)}" aria-label="Mover status">
+                ${statusOptions}
+              </select>
             </div>
           `;
         })
@@ -155,10 +166,11 @@ export function renderKanbanView(cb: ExecutionViewCallbacks): void {
     renderKanbanView(cb);
   });
 
-  // Drag & Drop + click to inspect
+  // Drag & Drop + click to inspect + mobile 1-tap status move
   let dragData: { mapId: string; nodeId: string } | null = null;
   container.querySelectorAll<HTMLElement>(".kanban-card").forEach((card) => {
-    card.addEventListener("click", () => {
+    card.addEventListener("click", (e) => {
+      if ((e.target as HTMLElement).closest(".kanban-mobile-move")) return;
       cb.onJumpToNode(card.dataset.map!, card.dataset.node!, true);
     });
     card.addEventListener("dragstart", (e) => {
@@ -169,6 +181,27 @@ export function renderKanbanView(cb: ExecutionViewCallbacks): void {
     card.addEventListener("dragend", () => {
       card.classList.remove("dragging");
       dragData = null;
+    });
+  });
+
+  container.querySelectorAll<HTMLSelectElement>(".kanban-mobile-move").forEach((sel) => {
+    sel.addEventListener("click", (e) => e.stopPropagation());
+    sel.addEventListener("change", async () => {
+      const mapId = sel.dataset.mobMoveMap!;
+      const nodeId = sel.dataset.mobMoveNode!;
+      const newStatus = sel.value as NodeStatus;
+      const map = state.maps.find((m) => m.id === mapId);
+      const node = map?.nodes.find((n) => n.id === nodeId);
+      if (!map || !node || node.status === newStatus) return;
+      node.status = newStatus;
+      node.doneAt = newStatus === "feito" ? todayYmd() : null;
+      try {
+        await saveMapWithConflictCheck(map, () => renderKanbanView(cb));
+        renderKanbanView(cb);
+        toast(`Movido para ${STATUS_META[newStatus].label}`);
+      } catch (err) {
+        toast(`Erro ao mover card: ${err}`);
+      }
     });
   });
 

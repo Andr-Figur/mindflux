@@ -1219,11 +1219,116 @@ function bindCanvasEvents(): void {
 
   wrap.addEventListener("pointerdown", (e) => {
     if ((e.target as HTMLElement).closest(".node")) return;
+    if (e.pointerType === "touch") return; // Handled by dedicated multi-touch pan/pinch/long-press
     if (e.button === 1 || (e.button === 0 && (e.altKey || spaceDown))) {
       e.preventDefault();
       startPan(e);
     }
   });
+
+  // Mobile / Touch support: 1-finger pan on empty canvas, 2-finger pinch-to-zoom, 550ms long-press to create node
+  let touchMode: "none" | "pan" | "pinch" = "none";
+  let longPressTimer: number | undefined;
+  let touchStartX = 0;
+  let touchStartY = 0;
+  let panOriginX = 0;
+  let panOriginY = 0;
+  let pinchStartDist = 0;
+  let pinchStartZoom = 1;
+  let pinchLastMidX = 0;
+  let pinchLastMidY = 0;
+
+  const clearLongPress = () => {
+    if (longPressTimer !== undefined) {
+      window.clearTimeout(longPressTimer);
+      longPressTimer = undefined;
+    }
+  };
+
+  wrap.addEventListener(
+    "touchstart",
+    (e) => {
+      const target = e.target as HTMLElement;
+      if (e.touches.length === 2) {
+        clearLongPress();
+        touchMode = "pinch";
+        const [t0, t1] = [e.touches[0], e.touches[1]];
+        pinchStartDist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY) || 1;
+        pinchStartZoom = state.zoom;
+        pinchLastMidX = (t0.clientX + t1.clientX) / 2;
+        pinchLastMidY = (t0.clientY + t1.clientY) / 2;
+        e.preventDefault();
+        return;
+      }
+
+      if (e.touches.length === 1 && !target.closest(".node, .popover")) {
+        const t = e.touches[0];
+        touchMode = "pan";
+        touchStartX = t.clientX;
+        touchStartY = t.clientY;
+        panOriginX = state.pan.x;
+        panOriginY = state.pan.y;
+        clearLongPress();
+        longPressTimer = window.setTimeout(() => {
+          longPressTimer = undefined;
+          touchMode = "none";
+          createConnectedAt(touchStartX, touchStartY);
+        }, 550);
+      }
+    },
+    { passive: false }
+  );
+
+  wrap.addEventListener(
+    "touchmove",
+    (e) => {
+      if (touchMode === "pinch" && e.touches.length === 2) {
+        e.preventDefault();
+        const [t0, t1] = [e.touches[0], e.touches[1]];
+        const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY) || 1;
+        const midX = (t0.clientX + t1.clientX) / 2;
+        const midY = (t0.clientY + t1.clientY) / 2;
+        const rect = wrap.getBoundingClientRect();
+
+        state.pan.x += midX - pinchLastMidX;
+        state.pan.y += midY - pinchLastMidY;
+        pinchLastMidX = midX;
+        pinchLastMidY = midY;
+
+        const targetZoom = pinchStartZoom * (dist / pinchStartDist);
+        setZoom(targetZoom, midX - rect.left, midY - rect.top);
+        return;
+      }
+
+      if (touchMode === "pan" && e.touches.length === 1) {
+        const t = e.touches[0];
+        const dx = t.clientX - touchStartX;
+        const dy = t.clientY - touchStartY;
+        if (Math.hypot(dx, dy) > 8) {
+          clearLongPress();
+          e.preventDefault();
+          state.pan.x = panOriginX + dx;
+          state.pan.y = panOriginY + dy;
+          applyView();
+        }
+      }
+    },
+    { passive: false }
+  );
+
+  const endTouch = () => {
+    clearLongPress();
+    if (touchMode !== "none") {
+      touchMode = "none";
+      const map = activeMap();
+      if (map) {
+        map.view = { panX: state.pan.x, panY: state.pan.y, zoom: state.zoom };
+        cb.onScheduleSave();
+      }
+    }
+  };
+  wrap.addEventListener("touchend", endTouch);
+  wrap.addEventListener("touchcancel", endTouch);
 
   // Invariant #4: wheel over focused/editing card with overflow scrolls text instead of zooming
   wrap.addEventListener(
