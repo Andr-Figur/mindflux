@@ -45,6 +45,44 @@ export interface CanvasCallbacks {
 
 let cb: CanvasCallbacks;
 let pointerStartedInText = false;
+let didCanvasPanDrag = false;
+
+const VIEW_CACHE_KEY = "mindflux_views_v2";
+let viewCacheTimer: number | undefined;
+
+export function loadCachedView(mapId: string): { panX: number; panY: number; zoom: number } | null {
+  try {
+    const raw = localStorage.getItem(VIEW_CACHE_KEY);
+    if (!raw) return null;
+    const all = JSON.parse(raw) as Record<string, { panX: number; panY: number; zoom: number }>;
+    const v = all[mapId];
+    if (v && Number.isFinite(v.panX) && Number.isFinite(v.panY) && Number.isFinite(v.zoom)) {
+      return v;
+    }
+  } catch {
+    /* ignore */
+  }
+  return null;
+}
+
+function cacheActiveViewLocally(): void {
+  const map = activeMap();
+  if (!map) return;
+  map.view = { panX: state.pan.x, panY: state.pan.y, zoom: state.zoom };
+  const mapId = map.id;
+  const view = { ...map.view };
+  window.clearTimeout(viewCacheTimer);
+  viewCacheTimer = window.setTimeout(() => {
+    try {
+      const raw = localStorage.getItem(VIEW_CACHE_KEY);
+      const all = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+      all[mapId] = view;
+      localStorage.setItem(VIEW_CACHE_KEY, JSON.stringify(all));
+    } catch {
+      /* ignore */
+    }
+  }, 250);
+}
 
 const world = () => $("#world")!;
 const edgesSvg = () => document.querySelector<SVGSVGElement>("#edges")!;
@@ -1041,8 +1079,7 @@ export function setZoom(z: number, centerX?: number, centerY?: number): void {
   state.pan.x = cx - ((cx - state.pan.x) / prev) * state.zoom;
   state.pan.y = cy - ((cy - state.pan.y) / prev) * state.zoom;
   applyView();
-  const map = activeMap();
-  if (map) map.view = { panX: state.pan.x, panY: state.pan.y, zoom: state.zoom };
+  cacheActiveViewLocally();
 }
 
 export function zoomFit(): void {
@@ -1079,8 +1116,7 @@ export function zoomFit(): void {
   state.pan.x = pad - minX * state.zoom + (rect.width - pad * 2 - w * state.zoom) / 2;
   state.pan.y = pad - minY * state.zoom + (rect.height - pad * 2 - h * state.zoom) / 2;
   applyView();
-  map.view = { panX: state.pan.x, panY: state.pan.y, zoom: state.zoom };
-  cb.onScheduleSave();
+  cacheActiveViewLocally();
 }
 
 export function focusNodeOnCanvas(nodeId: string): void {
@@ -1093,6 +1129,7 @@ export function focusNodeOnCanvas(nodeId: string): void {
   state.pan.x = rect.width / 2 - r.cx * state.zoom;
   state.pan.y = rect.height / 2 - r.cy * state.zoom;
   applyView();
+  cacheActiveViewLocally();
 }
 
 export function setTool(tool: CanvasTool): void {
@@ -1110,7 +1147,7 @@ export function setTool(tool: CanvasTool): void {
 
   const hints: Record<CanvasTool, string> = {
     select:
-      "Clique no texto para editar · Enter novo parágrafo · Esc / Ctrl+Enter finaliza · Print Screen + Ctrl+V cola imagem · Botão direito no vazio cria nó ligado",
+      "Setas (↑↓←→) ou arrastar no vazio movem a tela · Clique no texto para editar · Enter novo parágrafo · Esc finaliza · Botão direito cria nó ligado",
     node: "Clique no canvas para criar um novo nó",
     connect: "Clique em um nó e depois em outro para ligá-los",
     disconnect: "Clique em dois nós ligados, ou numa linha, para desligar",
@@ -1151,6 +1188,10 @@ function bindCanvasEvents(): void {
       pointerStartedInText = false;
       return;
     }
+    if (didCanvasPanDrag) {
+      didCanvasPanDrag = false;
+      return;
+    }
     const target = e.target as HTMLElement;
     if (target.closest(".node, path, .popover")) return;
     closePopovers();
@@ -1177,40 +1218,117 @@ function bindCanvasEvents(): void {
     createConnectedAt(e.clientX, e.clientY);
   });
 
+  // Smooth keyboard navigation: Space+drag + Arrow keys (Shift for faster glide), zero disk saves!
   let spaceDown = false;
+  const heldArrows = new Set<string>();
+  let shiftHeld = false;
+  let arrowRafId: number | null = null;
+  let lastArrowFrameTs = 0;
+
+  const isOverlayOpen = (): boolean =>
+    Boolean(document.querySelector(".modal-overlay:not(.hidden)"));
+
+  const tickArrowPan = (ts: number) => {
+    if (!heldArrows.size || state.view !== "canvas" || state.editingNodeId || isOverlayOpen()) {
+      arrowRafId = null;
+      return;
+    }
+    const dt = lastArrowFrameTs ? Math.min(0.05, (ts - lastArrowFrameTs) / 1000) : 0.016;
+    lastArrowFrameTs = ts;
+    const speed = shiftHeld ? 1500 : 680;
+    const step = speed * dt;
+
+    if (heldArrows.has("ArrowLeft")) state.pan.x += step;
+    if (heldArrows.has("ArrowRight")) state.pan.x -= step;
+    if (heldArrows.has("ArrowUp")) state.pan.y += step;
+    if (heldArrows.has("ArrowDown")) state.pan.y -= step;
+
+    applyView();
+    cacheActiveViewLocally();
+    arrowRafId = requestAnimationFrame(tickArrowPan);
+  };
+
   window.addEventListener("keydown", (e) => {
     const t = e.target as HTMLElement;
-    if (
-      e.code === "Space" &&
-      !state.editingNodeId &&
-      !t?.matches?.("input, textarea, select, [contenteditable=true]")
-    ) {
+    const inEditable = Boolean(
+      state.editingNodeId || t?.matches?.("input, textarea, select, [contenteditable=true]")
+    );
+    if (e.key === "Shift") shiftHeld = true;
+
+    if (e.code === "Space" && !inEditable && state.view === "canvas" && !isOverlayOpen()) {
       spaceDown = true;
       e.preventDefault();
+      return;
+    }
+
+    if (
+      (e.key === "ArrowUp" ||
+        e.key === "ArrowDown" ||
+        e.key === "ArrowLeft" ||
+        e.key === "ArrowRight") &&
+      !inEditable &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      state.view === "canvas" &&
+      !isOverlayOpen()
+    ) {
+      e.preventDefault();
+      shiftHeld = e.shiftKey;
+      heldArrows.add(e.key);
+      if (arrowRafId === null) {
+        lastArrowFrameTs = 0;
+        arrowRafId = requestAnimationFrame(tickArrowPan);
+      }
     }
   });
+
   window.addEventListener("keyup", (e) => {
     if (e.code === "Space") spaceDown = false;
+    if (e.key === "Shift") shiftHeld = false;
+    heldArrows.delete(e.key);
   });
 
-  function startPan(e: PointerEvent) {
-    state.panning = { x: e.clientX - state.pan.x, y: e.clientY - state.pan.y };
-    wrap.classList.add("panning");
+  window.addEventListener("blur", () => {
+    spaceDown = false;
+    shiftHeld = false;
+    heldArrows.clear();
+  });
+
+  function startPan(e: PointerEvent, requireThreshold = false) {
+    const startClientX = e.clientX;
+    const startClientY = e.clientY;
+    const originPanX = state.pan.x;
+    const originPanY = state.pan.y;
+    let active = !requireThreshold;
+    if (active) {
+      state.panning = { x: startClientX - originPanX, y: startClientY - originPanY };
+      wrap.classList.add("panning");
+    }
+
     const onMove = (ev: PointerEvent) => {
+      const dx = ev.clientX - startClientX;
+      const dy = ev.clientY - startClientY;
+      if (!active) {
+        if (Math.hypot(dx, dy) < 5) return;
+        active = true;
+        didCanvasPanDrag = true;
+        state.panning = { x: startClientX - originPanX, y: startClientY - originPanY };
+        wrap.classList.add("panning");
+      }
       if (!state.panning) return;
       state.pan.x = ev.clientX - state.panning.x;
       state.pan.y = ev.clientY - state.panning.y;
       applyView();
     };
     const onUp = () => {
+      const moved = active;
       state.panning = null;
       wrap.classList.remove("panning");
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
-      const map = activeMap();
-      if (map) {
-        map.view = { panX: state.pan.x, panY: state.pan.y, zoom: state.zoom };
-        cb.onScheduleSave();
+      if (moved) {
+        cacheActiveViewLocally();
       }
     };
     window.addEventListener("pointermove", onMove);
@@ -1218,11 +1336,19 @@ function bindCanvasEvents(): void {
   }
 
   wrap.addEventListener("pointerdown", (e) => {
-    if ((e.target as HTMLElement).closest(".node")) return;
+    const target = e.target as HTMLElement;
+    if (target.closest(".node, path, .popover")) return;
     if (e.pointerType === "touch") return; // Handled by dedicated multi-touch pan/pinch/long-press
     if (e.button === 1 || (e.button === 0 && (e.altKey || spaceDown))) {
       e.preventDefault();
-      startPan(e);
+      didCanvasPanDrag = true;
+      startPan(e, false);
+      return;
+    }
+    // Left-click drag on empty canvas in Move mode pans naturally (zero disk save!)
+    if (e.button === 0 && state.tool === "select") {
+      didCanvasPanDrag = false;
+      startPan(e, true);
     }
   });
 
@@ -1320,11 +1446,7 @@ function bindCanvasEvents(): void {
     clearLongPress();
     if (touchMode !== "none") {
       touchMode = "none";
-      const map = activeMap();
-      if (map) {
-        map.view = { panX: state.pan.x, panY: state.pan.y, zoom: state.zoom };
-        cb.onScheduleSave();
-      }
+      cacheActiveViewLocally();
     }
   };
   wrap.addEventListener("touchend", endTouch);

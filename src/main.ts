@@ -9,6 +9,7 @@ import {
   handlePaste,
   handleTypeToEdit,
   initCanvas,
+  loadCachedView,
   removeEdge,
   renderAll,
   renderNodes,
@@ -148,9 +149,10 @@ function switchMap(id: string): void {
   state.selectedEdgeId = null;
   state.connectFrom = null;
   state.disconnectFrom = null;
-  state.pan.x = map.view?.panX ?? 0;
-  state.pan.y = map.view?.panY ?? 0;
-  state.zoom = map.view?.zoom ?? 1;
+  const cached = loadCachedView(map.id);
+  state.pan.x = cached?.panX ?? map.view?.panX ?? 0;
+  state.pan.y = cached?.panY ?? map.view?.panY ?? 0;
+  state.zoom = cached?.zoom ?? map.view?.zoom ?? 1;
 
   renderTabs();
   renderAll();
@@ -332,9 +334,10 @@ async function loadWorkspaceData(): Promise<void> {
 
   const active = activeMap();
   if (active) {
-    state.pan.x = active.view?.panX ?? 0;
-    state.pan.y = active.view?.panY ?? 0;
-    state.zoom = active.view?.zoom ?? 1;
+    const cached = loadCachedView(active.id);
+    state.pan.x = cached?.panX ?? active.view?.panX ?? 0;
+    state.pan.y = cached?.panY ?? active.view?.panY ?? 0;
+    state.zoom = cached?.zoom ?? active.view?.zoom ?? 1;
     state.selectedNodeId = active.nodes[0]?.id ?? null;
   }
 
